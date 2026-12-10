@@ -1,0 +1,398 @@
+-- Lobbies siempre activos mientras tengan jugadores: partida → 3 etapas → ganadores → 1 minuto → siguiente.
+-- Todo se decide aquí; el cliente solo muestra el estado y manda sus marcas al cantar.
+--
+-- Estado que ven los clientes (atributos de ReplicatedStorage.LobbyState.<lobby>):
+--   Phase "idle" | "waiting" | "playing" | "results", NextAt (hora del servidor), Players,
+--   GameId, Mode, Figures ("2,1,3": figura sorteada en cada etapa, 0 = la etapa no es de figura),
+--   Stage (1-3), Drawn ("12,5,40"), Winners (JSON: {{nombres}, {…}, {…}})
+--   NextBall (hora del servidor de la próxima bola, mientras se juega), Interval (s entre bolas de esta partida),
+--   Turbo (la partida va en turbo), VotesNormal y VotesTurbo (votos para la próxima partida)
+-- Y en cada jugador: Lobby (clave), Cards (JSON: {game, mode, cards}), Travel (clave, mientras cruza un portal)
+-- y Vote ("normal" | "turbo": su voto para la próxima partida).
+--
+-- Turbo: en los lobbies de cada modo, mientras se espera, se vota NORMAL o TURBO; gana turbo solo si tiene
+-- más votos (empate = normal). El lobby principal siempre juega normal.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+
+local Bingo = require(ReplicatedStorage.Shared.Bingo)
+local World = require(script.Parent.World)
+local Economy = require(script.Parent.Economy)
+local Remotes = ReplicatedStorage.Remotes
+
+local FIRST_WAIT = 15 -- s hasta la primera partida cuando alguien entra a un lobby vacío
+local BETWEEN_GAMES = 60 -- s entre partidas, mientras se muestran los ganadores
+local GRACE_TICKS = 5 -- turnos extra para cantar después de la última bola
+
+local now = function()
+	return workspace:GetServerTimeNow()
+end
+
+local state = Instance.new("Folder")
+state.Name = "LobbyState"
+local lobbies = {}
+for _, info in Bingo.LOBBIES do
+	local folder = Instance.new("Folder")
+	folder.Name = info.key
+	folder:SetAttribute("Phase", "idle")
+	folder:SetAttribute("Players", 0)
+	folder.Parent = state
+	lobbies[info.key] = { info = info, folder = folder, members = {}, game = nil, lastMode = nil }
+end
+state.Parent = ReplicatedStorage
+local gameCount = 0 -- único entre lobbies: el cliente lo usa para saber si sus marcas siguen valiendo
+
+local function lobbyOf(player: Player)
+	local key = player:GetAttribute("Lobby")
+	return if key then lobbies[key] else nil
+end
+
+local function countMembers(lobby): number
+	local n = 0
+	for _ in lobby.members do
+		n += 1
+	end
+	return n
+end
+
+-- Los cartones de cada jugador se guardan por partida: salir y volver no cambia los cartones.
+local function deal(lobby, player: Player)
+	local g = lobby.game
+	if not g then
+		player:SetAttribute("Cards", nil)
+		return
+	end
+	local cards = g.cards[player.UserId]
+	if not cards then
+		cards = Bingo.deal(g.mode, Economy.cardCount(player))
+		g.cards[player.UserId] = cards
+	end
+	player:SetAttribute("Cards", HttpService:JSONEncode({ game = g.id, mode = g.mode.key, cards = cards }))
+end
+
+local function publishWinners(lobby)
+	local out = {}
+	for s = 1, 3 do
+		local names = {}
+		for _, name in lobby.game.winners[s] do
+			table.insert(names, name)
+		end
+		table.sort(names)
+		out[s] = names
+	end
+	lobby.folder:SetAttribute("Winners", HttpService:JSONEncode(out))
+end
+
+-- Cuenta los votos de quienes están en el lobby; devuelve normal, turbo.
+local function countVotes(lobby): (number, number)
+	local normal, turbo = 0, 0
+	for player in lobby.members do
+		local vote = player:GetAttribute("Vote")
+		normal += if vote == "normal" then 1 else 0
+		turbo += if vote == "turbo" then 1 else 0
+	end
+	lobby.folder:SetAttribute("VotesNormal", normal)
+	lobby.folder:SetAttribute("VotesTurbo", turbo)
+	return normal, turbo
+end
+
+local function leave(player: Player)
+	local lobby = lobbyOf(player)
+	player:SetAttribute("Vote", nil)
+	if lobby then
+		lobby.members[player] = nil
+		lobby.folder:SetAttribute("Players", countMembers(lobby))
+		countVotes(lobby)
+	end
+end
+
+-- Cada modo tiene su mapa lejos de la plaza (más allá del radio de streaming): antes del salto se le manda al
+-- cliente lo que hay alrededor de su sitio, para que no llegue a un hueco. La cortina tapa la espera.
+local function preload(player: Player, spot: CFrame)
+	pcall(player.RequestStreamAroundAsync, player, spot.Position, 2)
+end
+
+-- Ir a un lobby (o, si ya estás en él, volver a su entrada: para quien se pierde explorando).
+local function joinNow(player: Player, key: string)
+	local spot = World.spawnFor(key)
+	preload(player, spot)
+	if not player.Parent then
+		return
+	end
+	if player:GetAttribute("Lobby") ~= key then
+		leave(player)
+		local lobby = lobbies[key]
+		lobby.members[player] = true
+		player:SetAttribute("Lobby", key)
+		lobby.folder:SetAttribute("Players", countMembers(lobby))
+		deal(lobby, player)
+	end
+	World.place(player, spot)
+end
+
+-- Un viaje cada vez: dos a la vez (menú y portal, o dos toques seguidos) se pisaban el sitio de llegada.
+local joining: { [Player]: boolean } = {}
+local function join(player: Player, key: string): boolean
+	if joining[player] then
+		return false
+	end
+	joining[player] = true
+	local ok, err = pcall(joinNow, player, key)
+	joining[player] = nil
+	if not ok then
+		warn("Lobbies: no se pudo llevar a " .. player.Name .. " a " .. key .. ": " .. tostring(err))
+	end
+	return ok
+end
+
+-- Espera hasta la hora t; devuelve false si el lobby se queda vacío antes.
+local function waitUntil(lobby, t: number): boolean
+	while now() < t do
+		if next(lobby.members) == nil then
+			return false
+		end
+		task.wait(0.25)
+	end
+	return true
+end
+
+local function playGame(lobby)
+	local key = lobby.info.mode or Bingo.randomMode(lobby.lastMode)
+	lobby.lastMode = key
+	gameCount += 1
+	local mode = Bingo.MODES[key]
+	local g = {
+		id = gameCount, mode = mode, cards = {}, called = {}, list = {},
+		stage = 1, figures = Bingo.pickFigures(mode), winners = { {}, {}, {} }, closing = false,
+		wild = {}, -- [UserId] = { card, n }: el comodín de cada jugador en esta partida
+		earned = {}, -- [UserId] = { coins, xp, levelUp }: para el resumen del final
+	}
+	lobby.game = g
+	local f = lobby.folder
+	local normal, turbo = countVotes(lobby)
+	local fast = lobby.info.mode ~= nil and turbo > normal
+	local interval = if fast then Bingo.TURBO_INTERVAL else Bingo.INTERVAL
+	for player in lobby.members do
+		player:SetAttribute("Vote", nil) -- cada partida se vota de nuevo
+	end
+	countVotes(lobby)
+	f:SetAttribute("Turbo", fast)
+	f:SetAttribute("Interval", interval)
+	f:SetAttribute("GameId", g.id)
+	f:SetAttribute("Mode", key)
+	f:SetAttribute("Figures", table.concat(g.figures, ","))
+	f:SetAttribute("Stage", 1)
+	f:SetAttribute("Drawn", "")
+	publishWinners(lobby)
+	f:SetAttribute("Phase", "playing")
+	for player in lobby.members do
+		deal(lobby, player)
+	end
+
+	local order = Bingo.shuffledBalls(mode)
+	local nextBall, spare = 1, 0
+	while next(lobby.members) ~= nil do
+		f:SetAttribute("NextBall", now() + interval) -- para la cuenta atrás de la bola en los clientes
+		task.wait(interval)
+		if g.closing then
+			-- quien cantó con la misma bola ya entró; la etapa se cierra y se pasa a la siguiente
+			if g.stage == 3 then
+				break
+			end
+			g.stage += 1
+			g.closing = false
+			f:SetAttribute("Stage", g.stage)
+		elseif nextBall <= #order then
+			local n = order[nextBall]
+			nextBall += 1
+			g.called[n] = true
+			table.insert(g.list, n)
+			f:SetAttribute("Drawn", table.concat(g.list, ","))
+		else
+			spare += 1
+			if spare > GRACE_TICKS then
+				break
+			end
+		end
+	end
+	lobby.game = nil
+	f:SetAttribute("NextBall", nil)
+	f:SetAttribute("Phase", "results")
+	-- quien jugó hasta el final cobra la partida y ve su resumen
+	for player in lobby.members do
+		if g.cards[player.UserId] then
+			local coins, xp, up = Economy.gamePlayed(player, key)
+			local e = g.earned[player.UserId] or { coins = 0, xp = 0, levelUp = false }
+			Remotes.Summary:FireClient(player, { game = g.id, coins = e.coins + coins, xp = e.xp + xp, levelUp = e.levelUp or up })
+		end
+	end
+end
+
+local function runLobby(lobby)
+	local first = true
+	while true do
+		if next(lobby.members) == nil then
+			lobby.folder:SetAttribute("Phase", "idle")
+			first = true
+			repeat
+				task.wait(0.5)
+			until next(lobby.members) ~= nil
+		end
+		local t = now() + (if first then FIRST_WAIT else BETWEEN_GAMES)
+		lobby.folder:SetAttribute("NextAt", t)
+		if first then
+			lobby.folder:SetAttribute("Phase", "waiting")
+		end
+		if waitUntil(lobby, t) then
+			local ok, err = pcall(playGame, lobby)
+			if not ok then
+				-- una partida con un fallo no puede dejar el lobby parado para siempre: se cierra y sigue la próxima
+				warn("Lobbies: la partida de " .. lobby.info.key .. " falló: " .. tostring(err))
+				lobby.game = nil
+				lobby.folder:SetAttribute("NextBall", nil)
+				lobby.folder:SetAttribute("Phase", "results")
+			end
+			first = false
+		end
+	end
+end
+
+-- Elegir el lobby en el que ya estás te devuelve a su entrada.
+Remotes.ChooseLobby.OnServerInvoke = function(player: Player, key: any): boolean
+	if typeof(key) ~= "string" or not lobbies[key] then
+		return false
+	end
+	return join(player, key)
+end
+
+-- marks[i] = números que el jugador marcó en su cartón i. Solo cuentan los que ya salieron.
+local lastClaim: { [Player]: number } = {}
+Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, string?)
+	local lobby = lobbyOf(player)
+	local g = lobby and lobby.game
+	if not g then
+		return false, "No hay ninguna partida en juego"
+	end
+	if os.clock() - (lastClaim[player] or 0) < 0.4 then
+		return false, nil
+	end
+	lastClaim[player] = os.clock()
+	if g.winners[g.stage][player.UserId] then
+		return true, nil
+	end
+	local cards = g.cards[player.UserId]
+	if not cards or typeof(marks) ~= "table" then
+		return false, nil
+	end
+	local wild = g.wild[player.UserId]
+	for i, card in cards do
+		local has = {}
+		local list = marks[i]
+		if typeof(list) == "table" then
+			for k = 1, math.min(#list, #card) do
+				local n = list[k]
+				if typeof(n) == "number" and g.called[n] then
+					has[n] = true
+				end
+			end
+		end
+		if wild and wild.card == i then
+			has[wild.n] = true
+		end
+		if Bingo.isComplete(g.mode, g.stage, g.figures[g.stage], card, has) then
+			local stage = g.stage
+			g.winners[stage][player.UserId] = player.DisplayName
+			g.closing = true
+			publishWinners(lobby)
+			local final = stage == #g.mode.stages
+			local coins, xp, up = Economy.stageWon(player, stage, final)
+			local e = g.earned[player.UserId] or { coins = 0, xp = 0, levelUp = false }
+			g.earned[player.UserId] = { coins = e.coins + coins, xp = e.xp + xp, levelUp = e.levelUp or up }
+			Remotes.Celebrate:FireClient(player, {
+				stage = stage, final = final, call = Bingo.callText(g.mode, stage), coins = coins, xp = xp, levelUp = up,
+			})
+			return true, nil
+		end
+	end
+	return false, "Todavía no tienes " .. Bingo.stageName(g.mode, g.stage, g.figures[g.stage])
+end
+
+-- Voto NORMAL o TURBO para la próxima partida (solo en los lobbies de un modo y mientras no se juega).
+local lastVote: { [Player]: number } = {}
+Remotes.Vote.OnServerEvent:Connect(function(player: Player, choice: any)
+	local lobby = lobbyOf(player)
+	if not lobby or not lobby.info.mode or lobby.game or (choice ~= "normal" and choice ~= "turbo") then
+		return
+	end
+	if os.clock() - (lastVote[player] or 0) < 0.25 then
+		return
+	end
+	lastVote[player] = os.clock()
+	player:SetAttribute("Vote", choice)
+	countVotes(lobby)
+end)
+
+-- Comodín: un número de tu cartón cuenta como salido (uno por partida, se compran con Robux).
+Remotes.UseWild.OnServerInvoke = function(player: Player, cardIndex: any, cellIndex: any): (boolean, string?)
+	local lobby = lobbyOf(player)
+	local g = lobby and lobby.game
+	if not g or typeof(cardIndex) ~= "number" or typeof(cellIndex) ~= "number" then
+		return false, "No hay ninguna partida en juego"
+	end
+	if g.wild[player.UserId] then
+		return false, "Ya usaste un comodín en esta partida"
+	end
+	local cards = g.cards[player.UserId]
+	local card = cards and cards[cardIndex]
+	local n = card and card[cellIndex]
+	if not n or n == 0 then
+		return false, nil
+	elseif g.called[n] then
+		return false, "Ese número ya salió: márcalo sin comodín"
+	elseif not Economy.useWild(player) then
+		return false, "No te quedan comodines"
+	end
+	g.wild[player.UserId] = { card = cardIndex, n = n }
+	return true, nil
+end
+
+-- Cruzar un portal del mundo es como elegir ese lobby en el menú.
+-- El atributo Travel le pide al cliente su cortina; el salto espera a que tape la pantalla.
+World.setPortalHandler(function(player, key)
+	if lobbies[key] and player:GetAttribute("Lobby") ~= key and not player:GetAttribute("Travel") then
+		player:SetAttribute("Travel", key)
+		task.wait(0.45)
+		player:SetAttribute("Travel", nil)
+		if player.Parent then
+			join(player, key)
+		end
+	end
+end)
+
+local function onPlayer(player: Player)
+	player.CharacterAdded:Connect(function(character)
+		local key = player:GetAttribute("Lobby")
+		if key then
+			character:WaitForChild("HumanoidRootPart")
+			local spot = World.spawnFor(key)
+			preload(player, spot)
+			if player.Character == character and player:GetAttribute("Lobby") == key then
+				task.defer(World.place, player, spot)
+			end
+		end
+	end)
+end
+Players.PlayerAdded:Connect(onPlayer)
+for _, player in Players:GetPlayers() do
+	onPlayer(player)
+end
+Players.PlayerRemoving:Connect(function(player)
+	leave(player)
+	lastClaim[player], lastVote[player], joining[player] = nil, nil, nil
+end)
+
+for _, lobby in lobbies do
+	task.spawn(runLobby, lobby)
+end

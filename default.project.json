@@ -1,0 +1,81 @@
+{
+  "name": "bingo-master",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "ChooseLobby": {
+          "$className": "RemoteFunction"
+        },
+        "Claim": {
+          "$className": "RemoteFunction"
+        },
+        "UseWild": {
+          "$className": "RemoteFunction"
+        },
+        "Buy": {
+          "$className": "RemoteFunction"
+        },
+        "Equip": {
+          "$className": "RemoteFunction"
+        },
+        "ClaimMission": {
+          "$className": "RemoteFunction"
+        },
+        "ClaimDaily": {
+          "$className": "RemoteFunction"
+        },
+        "SimulatePurchase": {
+          "$className": "RemoteFunction"
+        },
+        "SaveSettings": {
+          "$className": "RemoteEvent"
+        },
+        "TutorialDone": {
+          "$className": "RemoteEvent"
+        },
+        "Celebrate": {
+          "$className": "RemoteEvent"
+        },
+        "Summary": {
+          "$className": "RemoteEvent"
+        },
+        "Notify": {
+          "$className": "RemoteEvent"
+        },
+        "Vote": {
+          "$className": "RemoteEvent"
+        }
+      }
+    },
+    "ReplicatedFirst": {
+      "Loading": {
+        "$path": "src/first/Loading.client.luau"
+      },
+      "Logo": {
+        "$path": "src/first/Logo.luau"
+      }
+    },
+    "StarterGui": {
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}
