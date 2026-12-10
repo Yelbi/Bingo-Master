@@ -6,11 +6,15 @@
 --   GameId, Mode, Figures ("2,1,3": figura sorteada en cada etapa, 0 = la etapa no es de figura),
 --   Stage (1-3), Drawn ("12,5,40"), Winners (JSON: {{nombres}, {…}, {…}})
 --   NextBall (hora del servidor de la próxima bola, mientras se juega), Interval (s entre bolas de esta partida),
---   Turbo (la partida va en turbo), VotesNormal y VotesTurbo (votos para la próxima partida)
+--   Upcoming (la bola que saldrá después: el cantor de cada cliente prepara su voz antes),
+--   Turbo (la partida va en turbo), VotesNormal y VotesTurbo (votos para la próxima partida),
+--   Showcase (JSON {game, stage, ends, call, stageName, winners = {{id, name}}}: mientras se enseña a quien ganó)
 -- Y en cada jugador: Lobby (clave), Cards (JSON: {game, mode, cards}), Travel (clave, mientras cruza un portal)
 -- y Vote ("normal" | "turbo": su voto para la próxima partida).
--- Al cantar una etapa, Remotes.Winner avisa a todo el lobby (con quién ganó, para ver su avatar) y durante un rato
--- se puede reaccionar (Remotes.React, con los dibujos de Bingo.REACTIONS): el servidor lo reparte a todos.
+-- Al cantar una etapa, Remotes.Winner avisa a todo el lobby (con quién ganó, para ver su avatar) y ya no sale bola:
+-- los demás tienen TIE_WINDOW s para cantarla también (empate). Luego el juego se para y se enseña a quienes la
+-- ganaron (Showcase: la cámara de cada cliente va a ellos, Winners.client.luau); mientras, se puede reaccionar
+-- (Remotes.React, con los dibujos de Bingo.REACTIONS): el servidor lo reparte a todos.
 --
 -- Turbo: en los lobbies de cada modo, mientras se espera, se vota NORMAL o TURBO; gana turbo solo si tiene
 -- más votos (empate = normal). El lobby principal siempre juega normal.
@@ -28,7 +32,11 @@ local Remotes = ReplicatedStorage.Remotes
 local FIRST_WAIT = 15 -- s hasta la primera partida cuando alguien entra a un lobby vacío
 local BETWEEN_GAMES = 30 -- s entre partidas, mientras se muestran los ganadores
 local GRACE_TICKS = 5 -- turnos extra para cantar después de la última bola
-local REACT_WINDOW = 15 -- s tras cantar una etapa en los que se puede reaccionar
+local TIE_WINDOW = 3 -- s tras el primer canto de una etapa en los que otros aún la pueden cantar (empate)
+local SHOW_SECONDS = 6 -- s que se enseña a quien ganó la etapa…
+local SHOW_EXTRA = 3 -- …más estos por cada ganador más…
+local SHOW_MAX = 12 -- …hasta este máximo
+local REACT_GRACE = 2 -- s después de enseñarlos en los que aún se aceptan reacciones (las que iban de camino)
 local REACT_GAP = 1 -- s entre dos reacciones de un mismo jugador
 
 local now = function()
@@ -44,7 +52,7 @@ for _, info in Bingo.LOBBIES do
 	folder:SetAttribute("Phase", "idle")
 	folder:SetAttribute("Players", 0)
 	folder.Parent = state
-	lobbies[info.key] = { info = info, folder = folder, members = {}, game = nil, lastMode = nil, lastWin = 0 }
+	lobbies[info.key] = { info = info, folder = folder, members = {}, game = nil, lastMode = nil, reactUntil = 0 }
 end
 state.Parent = ReplicatedStorage
 local gameCount = 0 -- único entre lobbies: el cliente lo usa para saber si sus marcas siguen valiendo
@@ -165,6 +173,28 @@ local function waitUntil(lobby, t: number): boolean
 	return true
 end
 
+-- El juego se para para enseñar a quienes ganaron la etapa: la cámara de todo el lobby va a cada uno
+-- (Winners.client.luau) y se puede reaccionar. Mientras, ni salen bolas ni se canta.
+local function showcase(lobby, g)
+	g.showing = true
+	local list = {}
+	for userId, name in g.winners[g.stage] do
+		table.insert(list, { id = userId, name = name })
+	end
+	table.sort(list, function(a, b)
+		return a.name < b.name
+	end)
+	local seconds = math.min(SHOW_SECONDS + SHOW_EXTRA * (#list - 1), SHOW_MAX)
+	lobby.reactUntil = os.clock() + seconds + REACT_GRACE
+	lobby.folder:SetAttribute("Showcase", HttpService:JSONEncode({
+		game = g.id, stage = g.stage, ends = now() + seconds, winners = list,
+		call = Bingo.callText(g.mode, g.stage), stageName = Bingo.stageName(g.mode, g.stage, g.figures[g.stage]),
+	}))
+	waitUntil(lobby, now() + seconds)
+	lobby.folder:SetAttribute("Showcase", nil)
+	g.showing = false
+end
+
 local function playGame(lobby)
 	local key = lobby.info.mode or Bingo.randomMode(lobby.lastMode)
 	lobby.lastMode = key
@@ -172,7 +202,9 @@ local function playGame(lobby)
 	local mode = Bingo.MODES[key]
 	local g = {
 		id = gameCount, mode = mode, cards = {}, called = {}, list = {},
-		stage = 1, figures = Bingo.pickFigures(mode), winners = { {}, {}, {} }, closing = false,
+		stage = 1, figures = Bingo.pickFigures(mode), winners = { {}, {}, {} },
+		closeAt = nil :: number?, -- hora a la que se cierra la etapa que alguien ya cantó (ver Claim)
+		showing = false, -- se está enseñando a quien ganó la etapa
 		wild = {}, -- [UserId] = { card, n }: el comodín de cada jugador en esta partida
 		earned = {}, -- [UserId] = { coins, xp, levelUp }: para el resumen del final
 	}
@@ -199,17 +231,23 @@ local function playGame(lobby)
 	end
 
 	local order = Bingo.shuffledBalls(mode)
+	f:SetAttribute("Upcoming", order[1])
 	local nextBall, spare = 1, 0
 	while next(lobby.members) ~= nil do
-		f:SetAttribute("NextBall", now() + interval) -- para la cuenta atrás de la bola en los clientes
-		task.wait(interval)
-		if g.closing then
-			-- quien cantó con la misma bola ya entró; la etapa se cierra y se pasa a la siguiente
+		local ballAt = now() + interval
+		f:SetAttribute("NextBall", ballAt) -- para la cuenta atrás de la bola en los clientes
+		-- hasta la bola siguiente o, si alguien canta antes, hasta que se cierre su etapa
+		while now() < (g.closeAt or ballAt) and next(lobby.members) ~= nil do
+			task.wait(0.1)
+		end
+		if g.closeAt then
+			-- quien la cantó a tiempo ya entró: se enseña a los ganadores y se pasa a la etapa siguiente
+			showcase(lobby, g)
 			if g.stage == 3 then
 				break
 			end
 			g.stage += 1
-			g.closing = false
+			g.closeAt = nil
 			f:SetAttribute("Stage", g.stage)
 		elseif nextBall <= #order then
 			local n = order[nextBall]
@@ -217,6 +255,7 @@ local function playGame(lobby)
 			g.called[n] = true
 			table.insert(g.list, n)
 			f:SetAttribute("Drawn", table.concat(g.list, ","))
+			f:SetAttribute("Upcoming", order[nextBall])
 		else
 			spare += 1
 			if spare > GRACE_TICKS then
@@ -226,6 +265,7 @@ local function playGame(lobby)
 	end
 	lobby.game = nil
 	f:SetAttribute("NextBall", nil)
+	f:SetAttribute("Upcoming", nil)
 	f:SetAttribute("Phase", "results")
 	-- quien jugó hasta el final cobra la partida y ve su resumen
 	for player in lobby.members do
@@ -260,6 +300,8 @@ local function runLobby(lobby)
 				warn("Lobbies: la partida de " .. lobby.info.key .. " falló: " .. tostring(err))
 				lobby.game = nil
 				lobby.folder:SetAttribute("NextBall", nil)
+				lobby.folder:SetAttribute("Upcoming", nil)
+				lobby.folder:SetAttribute("Showcase", nil)
 				lobby.folder:SetAttribute("Phase", "results")
 			end
 			first = false
@@ -282,6 +324,9 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 	local g = lobby and lobby.game
 	if not g then
 		return false, "No hay ninguna partida en juego"
+	end
+	if g.showing then
+		return false, nil -- la etapa ya se cerró: se está enseñando a quien la ganó
 	end
 	if os.clock() - (lastClaim[player] or 0) < 0.4 then
 		return false, nil
@@ -312,7 +357,11 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 		if Bingo.isComplete(g.mode, g.stage, g.figures[g.stage], card, has) then
 			local stage = g.stage
 			g.winners[stage][player.UserId] = player.DisplayName
-			g.closing = true
+			if not g.closeAt then
+				-- el primero: ya no sale bola, y los demás tienen TIE_WINDOW s para cantarla también
+				g.closeAt = now() + TIE_WINDOW
+				lobby.folder:SetAttribute("NextBall", nil)
+			end
 			publishWinners(lobby)
 			local final = stage == #g.mode.stages
 			local coins, xp, up = Economy.stageWon(player, stage, final)
@@ -321,7 +370,6 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 			Remotes.Celebrate:FireClient(player, {
 				stage = stage, final = final, call = Bingo.callText(g.mode, stage), coins = coins, xp = xp, levelUp = up,
 			})
-			lobby.lastWin = os.clock()
 			local news = {
 				game = g.id, userId = player.UserId, name = player.DisplayName, stage = stage, final = final,
 				call = Bingo.callText(g.mode, stage), stageName = Bingo.stageName(g.mode, stage, g.figures[stage]),
@@ -336,11 +384,11 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 	return false, "Todavía no tienes " .. Bingo.stageName(g.mode, g.stage, g.figures[g.stage])
 end
 
--- Reacción a quien acaba de cantar (kind = posición en Bingo.REACTIONS): la ve todo el lobby.
+-- Reacción a quien ganó la etapa, mientras se le enseña (kind = posición en Bingo.REACTIONS): la ve todo el lobby.
 local lastReact: { [Player]: number } = {}
 Remotes.React.OnServerEvent:Connect(function(player: Player, kind: any)
 	local lobby = lobbyOf(player)
-	if not lobby or typeof(kind) ~= "number" or not Bingo.REACTIONS[kind] or os.clock() - lobby.lastWin > REACT_WINDOW then
+	if not lobby or typeof(kind) ~= "number" or not Bingo.REACTIONS[kind] or os.clock() > lobby.reactUntil then
 		return
 	end
 	if os.clock() - (lastReact[player] or 0) < REACT_GAP then

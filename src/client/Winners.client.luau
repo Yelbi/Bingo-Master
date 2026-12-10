@@ -1,10 +1,17 @@
--- Quién canta cada etapa (Remotes.Winner): un aviso arriba con su avatar, su nombre y lo que cantó, y al lado
--- cinco dibujos para reaccionar (Remotes.React). Si cantan varios con la misma bola, salen juntos.
--- Las reacciones de todo el lobby suben flotando por la derecha con el nombre de quien las manda: también las
--- ve quien ganó, por encima de su celebración (que ya le dice que ganó: a él no le sale el aviso).
+-- Quién gana cada etapa.
+-- 1. Al cantar alguien (Remotes.Winner) sale arriba un aviso con su avatar y lo que cantó; si cantan varios con la
+--    misma bola, salen juntos. A quien canta no le sale: ya lo celebra Remotes.Celebrate.
+-- 2. Unos segundos después el juego se para (atributo Showcase del lobby, ver Lobbies.server.luau): el HUD se
+--    aparta, la cámara va a cada ganador y gira despacio a su alrededor, y abajo salen su avatar, su nombre y cinco
+--    dibujos para reaccionar (Remotes.React). Las reacciones de todo el lobby suben flotando por la derecha, con el
+--    nombre de quien las manda.
+-- 3. Al acabar, la cámara vuelve a como estaba y sigue la partida.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
 local Ui = require(script.Parent.Ui)
@@ -14,13 +21,13 @@ local C, F = Ui.C, Ui.F
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local state = ReplicatedStorage:WaitForChild("LobbyState")
+local camera = workspace.CurrentCamera
 
 local compact = Ui.compact
-local SHOW = 7 -- s que se queda el aviso tras el último ganador
-local AV = if compact then 48 else 60 -- avatar
-local RB = if compact then 40 else 46 -- botón de reacción
-local BW, BH = if compact then 540 else 640, if compact then 70 else 86
-local TOP = if compact then 54 else 64 -- sobre la tira de etapas, como los avisos: los cartones quedan a la vista
+local NOTICE = 6 -- s que se queda el aviso si no llega la pausa (lo normal es que la pausa lo quite antes)
+local BLEND = 1.3 -- s de cada movimiento de la cámara: ir, pasar de un ganador a otro y volver
+local BACK = 0.9 -- s antes del final de la pausa en que la cámara empieza a volver
 
 local gui, root = Ui.screen("Ganadores", playerGui)
 gui.DisplayOrder = 45 -- encima de la celebración (40), debajo de los avisos (60)
@@ -29,7 +36,12 @@ local function headshot(userId: number): string
 	return "rbxthumb://type=AvatarHeadShot&id=" .. userId .. "&w=150&h=150"
 end
 
--- El aviso
+-- 1. El aviso, arriba ---------------------------------------------------------------------------------------
+
+local AV = if compact then 48 else 60 -- avatar
+local BW, BH = if compact then 460 else 560, if compact then 70 else 86
+local TOP = if compact then 54 else 64 -- sobre la tira de etapas, como los avisos: los cartones quedan a la vista
+
 local banner = Ui.new("CanvasGroup", {
 	AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(Ui.W / 2, TOP), Size = UDim2.fromOffset(BW, BH),
 	BackgroundTransparency = 1, Visible = false, Parent = root,
@@ -45,11 +57,124 @@ local what = Ui.label({
 	Text = "", FontFace = F.bodyBold, TextSize = if compact then 15 else 18, TextColor3 = C.gold, TextXAlignment = Enum.TextXAlignment.Left,
 	TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(0, if compact then 36 else 46), Size = UDim2.fromOffset(10, 24), Parent = card,
 })
+
+local notice = nil -- { game, stage, call, stageName, names = {}, ids = {} }
+local noticeToken = 0
+local function hideNotice()
+	noticeToken += 1
+	local mine = noticeToken
+	if not banner.Visible then
+		notice = nil
+		return
+	end
+	Ui.tween(banner, { GroupTransparency = 1, Position = UDim2.fromOffset(Ui.W / 2, TOP - 16) }, 0.3)
+	task.delay(0.32, function()
+		if noticeToken == mine then
+			banner.Visible = false
+			notice = nil
+		end
+	end)
+end
+
+local function renderNotice()
+	faces:ClearAllChildren()
+	local shown = math.min(#notice.ids, 3)
+	for k = 1, shown do -- hasta tres avatares, montados un poco uno sobre otro
+		Ui.new("ImageLabel", {
+			Image = headshot(notice.ids[k]), BackgroundColor3 = C.panel, Position = UDim2.fromOffset((k - 1) * AV * 0.62, 0),
+			Size = UDim2.fromOffset(AV, AV), ZIndex = 4 - k, Parent = faces,
+		}, { Ui.round(), Ui.stroke(C.gold, 2.5, 0) })
+	end
+	local x = 12 + AV + (shown - 1) * AV * 0.62 + 12
+	who.Position = UDim2.fromOffset(x, who.Position.Y.Offset)
+	what.Position = UDim2.fromOffset(x, what.Position.Y.Offset)
+	who.Size = UDim2.fromOffset(BW - x - 16, who.Size.Y.Offset)
+	what.Size = UDim2.fromOffset(BW - x - 16, what.Size.Y.Offset)
+	local names = notice.names
+	who.Text = if #names == 1 then names[1]
+		elseif #names == 2 then names[1] .. " y " .. names[2]
+		else names[1] .. ", " .. names[2] .. " y " .. (#names - 2) .. " más"
+	what.Text = (if #names == 1 then "cantó " else "cantaron ") .. notice.call .. "  ·  ETAPA " .. tostring(notice.stage)
+end
+
+Remotes.Winner.OnClientEvent:Connect(function(news)
+	if typeof(news) ~= "table" or news.userId == player.UserId then
+		return -- lo tuyo ya lo celebra Remotes.Celebrate
+	end
+	local same = notice ~= nil and notice.game == news.game and notice.stage == news.stage
+	if not same then
+		notice = { game = news.game, stage = news.stage, call = news.call or "", stageName = news.stageName or "", names = {}, ids = {} }
+	end
+	if table.find(notice.ids, news.userId) then
+		return
+	end
+	table.insert(notice.ids, news.userId)
+	table.insert(notice.names, news.name or "")
+	renderNotice()
+	noticeToken += 1
+	local mine = noticeToken
+	if not banner.Visible or not same then
+		banner.Visible = true
+		banner.GroupTransparency = 1
+		banner.Position = UDim2.fromOffset(Ui.W / 2, TOP - 16)
+		Ui.tween(banner, { GroupTransparency = 0, Position = UDim2.fromOffset(Ui.W / 2, TOP) }, 0.35, Enum.EasingStyle.Back)
+		Audio.play("notify")
+	else
+		Ui.pop(faces, 0, 0.85)
+	end
+	task.delay(NOTICE, function()
+		if noticeToken == mine then
+			hideNotice()
+		end
+	end)
+end)
+
+-- 2. La pausa: el panel de abajo con el ganador y las reacciones ----------------------------------------------
+
+local PW, PH = if compact then 440 else 540, if compact then 88 else 108
+local PAV = if compact then 64 else 82 -- avatar
+local RB = if compact then 42 else 50 -- botón de reacción
+local GAP = if compact then 8 else 10
+local BOTTOM = Ui.H - (if compact then 12 else 22)
+local TX = (PH - PAV) / 2 + PAV + 16 -- el texto, a la derecha del avatar
+
+local panel = Ui.new("CanvasGroup", {
+	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(Ui.W / 2, BOTTOM), Size = UDim2.fromOffset(PW, PH + GAP + RB),
+	BackgroundTransparency = 1, Visible = false, Parent = root,
+})
+local plate = Ui.new("Frame", { Size = UDim2.fromOffset(PW, PH), Parent = panel })
+Ui.surface(plate, C.gold, Color3.fromHex("#22307A"), C.night, 18)
+local face = Ui.new("ImageLabel", {
+	BackgroundColor3 = C.panel, Position = UDim2.fromOffset((PH - PAV) / 2, (PH - PAV) / 2), Size = UDim2.fromOffset(PAV, PAV), Parent = plate,
+}, { Ui.round(), Ui.stroke(C.gold, 3, 0) })
+local heading = Ui.label({
+	Text = "", FontFace = F.number, TextSize = if compact then 13 else 15, TextColor3 = C.gold, TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(TX, if compact then 8 else 14), Size = UDim2.fromOffset(PW - TX - 76, 18), Parent = plate,
+})
+local counter = Ui.label({ -- «1 DE 2» cuando la etapa tiene varios ganadores
+	Text = "", FontFace = F.number, TextSize = if compact then 13 else 15, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right,
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, if compact then 8 else 14), Size = UDim2.fromOffset(56, 18), Parent = plate,
+})
+local winnerName = Ui.label({
+	Text = "", TextSize = if compact then 26 else 32, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+	Position = UDim2.fromOffset(TX, if compact then 25 else 34), Size = UDim2.fromOffset(PW - TX - 16, if compact then 30 else 38), Parent = plate,
+})
+local said = Ui.label({
+	Text = "", FontFace = F.bodyBold, TextSize = if compact then 15 else 18, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+	TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(TX, if compact then 54 else 72), Size = UDim2.fromOffset(PW - TX - 16, 22), Parent = plate,
+})
+-- lo que queda de pausa: una línea fina que se va acortando
+local FULL = UDim2.new(1, -36, 0, 3)
+local timeLine = Ui.new("Frame", {
+	AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -5), Size = FULL, BackgroundColor3 = C.gold,
+	BackgroundTransparency = 0.35, BorderSizePixel = 0, Parent = plate,
+}, { Ui.round() })
+
 local row = Ui.new("Frame", {
-	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(#Bingo.REACTIONS * (RB + 6) - 6, RB),
-	BackgroundTransparency = 1, Parent = card,
+	AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, PH + GAP), Size = UDim2.fromOffset(#Bingo.REACTIONS * (RB + GAP) - GAP, RB),
+	BackgroundTransparency = 1, Parent = panel,
 }, {
-	Ui.new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+	Ui.new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, GAP), SortOrder = Enum.SortOrder.LayoutOrder }),
 })
 local lastSent = 0
 for k, reaction in Bingo.REACTIONS do
@@ -67,75 +192,225 @@ for k, reaction in Bingo.REACTIONS do
 	end)
 end
 
-local current = nil -- { game, stage, names = {}, ids = {} }
-local token = 0
-local function hide()
-	token += 1
-	local mine = token
-	Ui.tween(banner, { GroupTransparency = 1, Position = UDim2.fromOffset(Ui.W / 2, TOP - 16) }, 0.3)
-	task.delay(0.32, function()
-		if token == mine then
-			banner.Visible = false
-			current = nil
+local panelToken = 0
+local function panelIn(seconds: number)
+	panelToken += 1
+	panel.Visible = true
+	panel.GroupTransparency = 1
+	panel.Position = UDim2.fromOffset(Ui.W / 2, BOTTOM + 20)
+	Ui.tween(panel, { GroupTransparency = 0, Position = UDim2.fromOffset(Ui.W / 2, BOTTOM) }, 0.45)
+	timeLine.Size = FULL
+	Ui.tween(timeLine, { Size = UDim2.new(0, 0, 0, 3) }, seconds, Enum.EasingStyle.Linear)
+end
+local function panelOut()
+	panelToken += 1
+	local mine = panelToken
+	Ui.tween(panel, { GroupTransparency = 1, Position = UDim2.fromOffset(Ui.W / 2, BOTTOM + 20) }, 0.35)
+	task.delay(0.37, function()
+		if panelToken == mine then
+			panel.Visible = false
 		end
 	end)
 end
 
-local function render()
-	faces:ClearAllChildren()
-	local shown = math.min(#current.ids, 3)
-	for k = 1, shown do -- hasta tres avatares, montados un poco uno sobre otro
-		Ui.new("ImageLabel", {
-			Image = headshot(current.ids[k]), BackgroundColor3 = C.panel, Position = UDim2.fromOffset((k - 1) * AV * 0.62, 0),
-			Size = UDim2.fromOffset(AV, AV), ZIndex = 4 - k, Parent = faces,
-		}, { Ui.round(), Ui.stroke(C.gold, 2.5, 0) })
-	end
-	local x = 12 + AV + (shown - 1) * AV * 0.62 + 12
-	local textW = BW - x - row.Size.X.Offset - 24
-	who.Position = UDim2.fromOffset(x, who.Position.Y.Offset)
-	what.Position = UDim2.fromOffset(x, what.Position.Y.Offset)
-	who.Size = UDim2.fromOffset(textW, who.Size.Y.Offset)
-	what.Size = UDim2.fromOffset(textW, what.Size.Y.Offset)
-	local names = current.names
-	who.Text = if #names == 1 then names[1]
-		elseif #names == 2 then names[1] .. " y " .. names[2]
-		else names[1] .. ", " .. names[2] .. " y " .. (#names - 2) .. " más"
-	what.Text = (if #names == 1 then "cantó " else "cantaron ") .. current.call .. "  ·  " .. current.stageName
+-- 3. La cámara ---------------------------------------------------------------------------------------------
+-- Va justo después de la cámara de Roblox y la sustituye. Al acabar vuelve al mismo giro de antes (siguiendo al
+-- personaje si se movió) y se la devuelve: la cámara de Roblox sigue desde ahí sin saltos.
+
+local cam = nil -- mientras la cámara es nuestra: { home, p0, from, at, target, back }
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.RespectCanCollide = true
+
+local function myPosition(): Vector3?
+	local rootPart = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	return rootPart and (rootPart :: BasePart).Position
 end
 
-Remotes.Winner.OnClientEvent:Connect(function(news)
-	if typeof(news) ~= "table" or news.userId == player.UserId then
-		return -- lo tuyo ya lo celebra Remotes.Celebrate
+local function rootOf(userId: number): BasePart?
+	local p = Players:GetPlayerByUserId(userId)
+	local rootPart = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+	return rootPart :: BasePart?
+end
+
+local function flat(v: Vector3): Vector3
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 0.01 then f.Unit else Vector3.zAxis
+end
+
+-- Plano de un ganador: delante y un poco de lado, algo por encima de la cabeza, acercándose y girando despacio.
+-- Mira a la cintura, así el personaje queda en la mitad de arriba y el panel de abajo no le tapa los pies.
+-- Si algo sólido se mete entre la cabeza y la cámara, la cámara se pone delante.
+local function shot(rootPart: BasePart, facing: Vector3, t: number): CFrame
+	local head = rootPart.Position + Vector3.new(0, 1.5, 0)
+	local dir = CFrame.Angles(0, math.rad(32) + t * 0.08, 0):VectorToWorldSpace(facing)
+	local eye = head + dir * (12 - math.min(t, 8) * 0.3) + Vector3.new(0, 2.8, 0)
+	local characters = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(characters, p.Character)
+		end
 	end
-	local same = current ~= nil and current.game == news.game and current.stage == news.stage
-	if not same then
-		current = { game = news.game, stage = news.stage, call = news.call or "", stageName = news.stageName or "", names = {}, ids = {} }
+	rayParams.FilterDescendantsInstances = characters
+	local hit = workspace:Raycast(head, eye - head, rayParams)
+	if hit then
+		eye = head + (eye - head).Unit * math.max(hit.Distance - 0.8, 3)
 	end
-	if table.find(current.ids, news.userId) then
+	return CFrame.lookAt(eye, rootPart.Position - Vector3.new(0, 0.6, 0))
+end
+
+-- Lo que filma la cámara con un ganador (sin personaje, porque se fue o no está cargado, se queda quieta).
+local function film(userId: number): () -> CFrame
+	local facing, t0, last = nil, os.clock(), camera.CFrame
+	return function(): CFrame
+		local rootPart = rootOf(userId)
+		if rootPart then
+			facing = facing or flat(rootPart.CFrame.LookVector)
+			last = shot(rootPart, facing, os.clock() - t0)
+		end
+		return last
+	end
+end
+
+local function step()
+	if not cam then
 		return
 	end
-	table.insert(current.ids, news.userId)
-	table.insert(current.names, news.name or "")
-	render()
-	token += 1
-	local mine = token
-	if not banner.Visible or not same then
-		banner.Visible = true
-		banner.GroupTransparency = 1
-		banner.Position = UDim2.fromOffset(Ui.W / 2, TOP - 16)
-		Ui.tween(banner, { GroupTransparency = 0, Position = UDim2.fromOffset(Ui.W / 2, TOP) }, 0.35, Enum.EasingStyle.Back)
-		Audio.play("notify")
-	else
-		Ui.pop(faces, 0, 0.85)
+	local a = math.min((os.clock() - cam.at) / BLEND, 1)
+	camera.CFrame = cam.from:Lerp(cam.target(), TweenService:GetValue(a, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+	if a >= 1 and cam.back then
+		RunService:UnbindFromRenderStep("Ganadores")
+		cam = nil
 	end
-	task.delay(SHOW, function()
-		if token == mine then
-			hide()
-		end
+end
+
+-- La cámara va despacio de lo que se ve ahora a `target`.
+local function aim(target: () -> CFrame)
+	cam.from, cam.at, cam.target = camera.CFrame, os.clock(), target
+end
+
+local function takeCamera()
+	if cam then
+		cam.back = false -- volvía de otra pausa: sigue siendo nuestra
+		return
+	end
+	cam = { home = camera.CFrame, p0 = myPosition(), back = false }
+	aim(function()
+		return cam.home
 	end)
+	RunService:BindToRenderStep("Ganadores", Enum.RenderPriority.Camera.Value + 1, step)
+end
+
+-- Devuelve la cámara: despacio a donde estaba, o de golpe (al cambiar de lobby, que ya mueve la cámara él).
+local function giveBack(now: boolean?)
+	if not cam then
+		return
+	elseif now then
+		RunService:UnbindFromRenderStep("Ganadores")
+		cam = nil
+		return
+	end
+	local mine = cam
+	aim(function()
+		local p = myPosition()
+		return if p and mine.p0 then mine.home + (p - mine.p0) else mine.home
+	end)
+	cam.back = true
+end
+
+-- 4. La pausa en marcha ------------------------------------------------------------------------------------
+
+local current = nil -- { game, stage, ends, t0, call, stageName, winners = {{id, name}}, k }
+
+local function showWinner(k: number)
+	local w = current.winners[k]
+	local n = #current.winners
+	local mine = w.id == player.UserId
+	face.Image = headshot(w.id)
+	winnerName.Text = if mine then "Tú" else tostring(w.name)
+	said.Text = (if mine then "cantaste " else "cantó ") .. current.call
+	heading.Text = "ETAPA " .. tostring(current.stage) .. "  ·  " .. Ui.upper(current.stageName)
+	counter.Text = if n > 1 then k .. " DE " .. n else ""
+	Ui.pop(face, 0, 0.8)
+	aim(film(w.id))
+end
+
+local function stop(now: boolean?)
+	if not current then
+		return
+	end
+	current = nil
+	panelOut()
+	giveBack(now)
+end
+
+local function start(data)
+	hideNotice()
+	current = {
+		game = data.game, stage = data.stage, ends = data.ends, t0 = workspace:GetServerTimeNow(),
+		call = tostring(data.call or ""), stageName = tostring(data.stageName or ""), winners = data.winners, k = 0,
+	}
+	takeCamera()
+	panelIn(data.ends - current.t0)
+end
+
+-- Cada ganador tiene su parte de la pausa; la cámara vuelve un poco antes de que siga la partida.
+RunService.Heartbeat:Connect(function()
+	if not current then
+		return
+	end
+	local t = workspace:GetServerTimeNow()
+	if t >= current.ends - BACK then
+		stop()
+		return
+	end
+	local n = #current.winners
+	local k = math.clamp(math.floor((t - current.t0) / ((current.ends - BACK - current.t0) / n)) + 1, 1, n)
+	if k ~= current.k then
+		current.k = k
+		showWinner(k)
+	end
 end)
 
--- Reacciones flotando: suben por la derecha meciéndose y se apagan arriba.
+local watching: RBXScriptConnection? = nil
+local function bind()
+	if watching then
+		watching:Disconnect()
+		watching = nil
+	end
+	stop(true)
+	giveBack(true) -- aunque aún volviera de la pausa anterior: el viaje ya coloca la cámara
+	if banner.Visible then
+		hideNotice() -- el aviso del lobby anterior ya no pinta nada
+	end
+	local key = player:GetAttribute("Lobby")
+	local folder = key and state:WaitForChild(key, 5)
+	if not folder then
+		return
+	end
+	local function check()
+		local raw = folder:GetAttribute("Showcase")
+		if raw == nil then
+			stop()
+			return
+		end
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+		if not ok or typeof(data) ~= "table" or typeof(data.ends) ~= "number" or typeof(data.winners) ~= "table" or #data.winners == 0 then
+			return
+		end
+		local same = current ~= nil and current.game == data.game and current.stage == data.stage
+		if not same and data.ends - workspace:GetServerTimeNow() > BACK + 1 then
+			start(data)
+		end
+	end
+	watching = folder:GetAttributeChangedSignal("Showcase"):Connect(check)
+	check()
+end
+player:GetAttributeChangedSignal("Lobby"):Connect(bind)
+bind()
+
+-- 5. Reacciones flotando: suben por la derecha meciéndose y se apagan arriba ----------------------------------
+
 local floating = {}
 Remotes.React.OnClientEvent:Connect(function(info)
 	local reaction = typeof(info) == "table" and Bingo.REACTIONS[info.kind]
@@ -175,11 +450,4 @@ Remotes.React.OnClientEvent:Connect(function(info)
 		end
 		holder:Destroy()
 	end)
-end)
-
--- Al cambiar de lobby, el aviso del anterior ya no pinta nada.
-player:GetAttributeChangedSignal("Lobby"):Connect(function()
-	if banner.Visible then
-		hide()
-	end
 end)

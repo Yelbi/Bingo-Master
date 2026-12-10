@@ -98,8 +98,14 @@ local function hideBubble()
 	bubble.Visible, ring.Visible, target = false, false, nil
 end
 
--- Con una ventana abierta (tienda, tablero de bolas...) el tutorial espera escondido: señalaría lo que tapa.
+-- Con una ventana abierta (tienda, tablero de bolas...) el tutorial espera escondido: señalaría lo que tapa. Igual
+-- mientras se enseña a quien ganó una etapa (el HUD se aparta y la cámara va a los ganadores).
 local function windowOpen(): boolean
+	local key = player:GetAttribute("Lobby")
+	local lobby = key and state:FindFirstChild(key)
+	if lobby and lobby:GetAttribute("Showcase") then
+		return true
+	end
 	for _, g in playerGui:GetChildren() do
 		if g:IsA("ScreenGui") and g.Enabled and g:GetAttribute("Window") == true then
 			return true

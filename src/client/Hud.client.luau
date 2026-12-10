@@ -2,6 +2,8 @@
 -- las 3 etapas y sus ganadores; en el centro, hasta 6 cartones.
 -- Las marcas son locales; al cantar se mandan al servidor, que es quien decide.
 -- Se puede ocultar para ver el mundo (atributo Expanded del ScreenGui); se abre solo al empezar otra partida.
+-- Mientras se enseña a quien ganó una etapa (atributo Showcase del lobby) se aparta del todo: la cámara va a los
+-- ganadores (Winners.client.luau).
 -- Entre partidas, el panel de espera deja elegir cuántos cartones jugar (gratis, de 1 a 6) y, en los lobbies
 -- de un modo, votar si la próxima va NORMAL o TURBO.
 
@@ -1273,6 +1275,13 @@ local function sync(changed: string?)
 	elseif changed == "Drawn" and #drawnList > oldCount and phase == "playing" then
 		Audio.play("pop")
 	end
+	local showcase = folder:GetAttribute("Showcase") ~= nil
+	if showcase == root.Visible then
+		root.Visible = not showcase
+		if not showcase then
+			Ui.pop(if expanded then main else bar, 0, 0.94)
+		end
+	end
 	render()
 end
 
@@ -1293,7 +1302,7 @@ end)
 
 local LOBBY_ATTRIBUTES = {
 	"Phase", "NextAt", "NextBall", "GameId", "Mode", "Figures", "Stage", "Drawn", "Winners",
-	"Turbo", "Interval", "VotesNormal", "VotesTurbo",
+	"Turbo", "Interval", "VotesNormal", "VotesTurbo", "Showcase",
 }
 local connections = {}
 local function bind()
