@@ -460,6 +460,27 @@ local ICONS = {
 		piece(h, 0.35, 0.47, 0.42, 0.12, c, 0.5, 40)
 		piece(h, 0.65, 0.47, 0.42, 0.12, c, 0.5, -40)
 	end,
+	mic = function(h, c) -- el cantor: micrófono con su soporte
+		piece(h, 0.5, 0.33, 0.3, 0.5, c, 0.5)
+		piece(h, 0.26, 0.5, 0.08, 0.24, c, 0.5)
+		piece(h, 0.74, 0.5, 0.08, 0.24, c, 0.5)
+		piece(h, 0.5, 0.66, 0.56, 0.08, c, 0.5)
+		piece(h, 0.5, 0.78, 0.08, 0.2, c)
+		piece(h, 0.5, 0.89, 0.38, 0.08, c, 0.5)
+	end,
+	invite = function(h, c) -- invitar amigos: una persona y un más
+		piece(h, 0.38, 0.3, 0.3, 0.3, c, 0.5)
+		piece(h, 0.38, 0.75, 0.56, 0.38, c, 0.45)
+		piece(h, 0.8, 0.36, 0.3, 0.09, c, 0.5)
+		piece(h, 0.8, 0.36, 0.09, 0.3, c, 0.5)
+	end,
+	grid = function(h, c) -- tablero de bolas: 3×3 bolitas
+		for r = 0, 2 do
+			for k = 0, 2 do
+				piece(h, 0.2 + k * 0.3, 0.2 + r * 0.3, 0.22, 0.22, c, 0.5).BackgroundTransparency = if (r + k) % 2 == 0 then 0 else 0.45
+			end
+		end
+	end,
 }
 
 -- Icono `name` de `size` px en `color` (`bg` = color de fondo, para la luna). Si no hay dibujo con ese nombre,
@@ -532,6 +553,40 @@ end
 
 function Ui.hasPass(profile: any?, key: string): boolean
 	return profile ~= nil and typeof(profile.passes) == "table" and profile.passes[key] == true
+end
+
+-- Cuántos de tus amigos están ahora en el lobby `key`. Player:IsFriendsWith espera a Roblox: cada persona se
+-- consulta una sola vez por sesión, en segundo plano (hasta que contesta no cuenta).
+local friendOf: { [number]: boolean } = {}
+local asking: { [number]: boolean } = {}
+function Ui.friendsIn(key: string): number
+	local n = 0
+	for _, other in Players:GetPlayers() do
+		local id = other.UserId
+		if other ~= player and other:GetAttribute("Lobby") == key then
+			if friendOf[id] == nil and not asking[id] then
+				asking[id] = true
+				task.spawn(function()
+					local ok, yes = pcall(player.IsFriendsWith, player, id)
+					friendOf[id] = ok and yes == true -- shortcut: si Roblox falla, no cuenta como amigo en esta sesión
+					asking[id] = nil
+				end)
+			end
+			n += if friendOf[id] then 1 else 0
+		end
+	end
+	return n
+end
+
+-- La ventana de Roblox para invitar amigos al juego (en Studio y en algunas cuentas no se puede: lo avisa).
+function Ui.invite()
+	local SocialService = game:GetService("SocialService")
+	local ok, can = pcall(SocialService.CanSendGameInviteAsync, SocialService, player)
+	if ok and can then
+		pcall(SocialService.PromptGameInvite, SocialService, player)
+	else
+		Ui.toast("Ahora mismo no se pueden mandar invitaciones", Ui.C.sub)
+	end
 end
 
 -- Avisos cortos arriba en el centro, uno debajo de otro.

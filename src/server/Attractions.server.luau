@@ -12,6 +12,7 @@ local Rides = require(ReplicatedStorage.Shared.Rides)
 local World = require(script.Parent.World) -- además, así el mundo ya está construido
 local Economy = require(script.Parent.Economy)
 local Profiles = require(script.Parent.Profiles)
+local Analytics = require(script.Parent.Analytics)
 local Remotes = ReplicatedStorage.Remotes
 
 local function notify(player: Player, text: string)
@@ -144,34 +145,54 @@ for _, seat in CollectionService:GetTagged("VipSeat") do
 end
 
 -- ── Bolas doradas ──
--- La primera vez que alguien toca cada una: monedas, y un premio al encontrarlas todas. Se guardan en el perfil.
+-- Cada lunes (UTC) cambian de sitio (World.placeGolden) y se pueden buscar otra vez (el perfil guarda las de la
+-- semana). La primera vez que alguien toca cada una: monedas, y un premio y una insignia al encontrarlas todas.
 -- No pasan por Economy.reward: no son de jugar, así que ni multiplican ni cuentan para el ranking.
-local golden = CollectionService:GetTagged("GoldenBall")
-for _, ball in golden do
+local function onGolden(ball: Instance)
+	if not ball:IsA("BasePart") then
+		return
+	end
 	local id = "g" .. tostring(ball:GetAttribute("GoldenBall"))
 	ball.Touched:Connect(function(hit)
 		local character = hit:FindFirstAncestorOfClass("Model")
 		local player = character and Players:GetPlayerFromCharacter(character)
 		local data = player and Profiles.get(player)
-		if not player or not data or data.found[id] then
+		if not player or not data or data.found[id] or data.goldWeek ~= Catalog.week() then
 			return
 		end
-		local count = 0
+		local total, count, given, balance = World.GOLDEN, 0, 0, 0
 		Profiles.update(player, function(d)
 			d.found[id] = true
 			for _ in d.found do
 				count += 1
 			end
-			d.coins += Catalog.GOLDEN_COINS + (if count == #golden then Catalog.GOLDEN_BONUS else 0)
+			given = Catalog.GOLDEN_COINS + (if count == total then Catalog.GOLDEN_BONUS else 0)
+			d.coins += given
+			balance = d.coins
 		end)
+		Analytics.economy(player, true, "Monedas", given, balance, Enum.AnalyticsEconomyTransactionType.Gameplay, "BolaDorada")
+		if count == total then
+			Economy.badge(player, "golden")
+		end
 		notify(
 			player,
-			if count == #golden
-				then string.format("¡Encontraste las %d bolas doradas! +%d monedas", #golden, Catalog.GOLDEN_COINS + Catalog.GOLDEN_BONUS)
-				else string.format("¡Bola dorada! %d de %d · +%d monedas", count, #golden, Catalog.GOLDEN_COINS)
+			if count == total
+				then string.format("¡Encontraste las %d bolas doradas de la semana! +%d monedas", total, given)
+				else string.format("¡Bola dorada! %d de %d · +%d monedas", count, total, given)
 		)
 	end)
 end
+CollectionService:GetInstanceAddedSignal("GoldenBall"):Connect(onGolden)
+task.spawn(function()
+	local week = nil
+	while true do
+		if Catalog.week() ~= week then
+			week = Catalog.week()
+			World.placeGolden(week)
+		end
+		task.wait(30)
+	end
+end)
 
 -- ── Balones del campo ──
 -- Los empuja la física (quien esté cerca). Si se escapan o caen, vuelven a su sitio; si entran en una portería

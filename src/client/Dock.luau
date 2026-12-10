@@ -17,6 +17,8 @@ local BUTTONS = {
 }
 -- LOBBIES va en dorado macizo: es el botón para viajar
 local LOBBIES = { window = "Lobbies", text = "LOBBIES", icon = "globe", color = C.gold, solid = true }
+-- INVITAR abre la ventana de Roblox para invitar amigos (solo en el menú de inicio)
+local INVITE = { text = "INVITAR", icon = "invite", color = C.magenta, action = Ui.invite }
 
 -- Racha diaria sin reclamar + misiones cumplidas sin reclamar.
 function Dock.pending(profile: any?): number
@@ -36,17 +38,24 @@ function Dock.pending(profile: any?): number
 	return n
 end
 
--- Los 4 botones (5 con `lobbies`: LOBBIES el primero) en `columns` columnas de celdas `w`×`h`, dentro de
+-- Los 4 botones (más LOBBIES el primero con `lobbies`, e INVITAR el último con `invite`) en `columns` columnas de celdas `w`×`h`, dentro de
 -- `parent` (que debe medir lo justo). Con sitio, el icono (dibujado, de su color) va delante del texto; cada
 -- botón lleva abajo una rayita de su color. Devuelve el marco con la cuadrícula (se le pueden añadir más).
-function Dock.new(parent: GuiObject, columns: number, w: number, h: number, gap: number, textSize: number, lobbies: boolean?): Frame
+function Dock.new(parent: GuiObject, columns: number, w: number, h: number, gap: number, textSize: number, lobbies: boolean?, invite: boolean?): Frame
 	local holder = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = parent }, {
 		Ui.new("UIGridLayout", {
 			CellSize = UDim2.fromOffset(w, h), CellPadding = UDim2.fromOffset(gap, gap),
 			FillDirectionMaxCells = columns, SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
 	})
-	for i, b in if lobbies then { LOBBIES, table.unpack(BUTTONS) } else BUTTONS do
+	local list = table.clone(BUTTONS)
+	if lobbies then
+		table.insert(list, 1, LOBBIES)
+	end
+	if invite then
+		table.insert(list, INVITE)
+	end
+	for i, b in list do
 		local button = Ui.button({ Text = "", LayoutOrder = i, Parent = holder })
 		if b.solid then
 			Ui.surface(button, Color3.new(1, 1, 1), b.color:Lerp(Color3.new(1, 1, 1), 0.25), b.color:Lerp(Color3.new(0, 0, 0), 0.18), 10)
@@ -72,7 +81,11 @@ function Dock.new(parent: GuiObject, columns: number, w: number, h: number, gap:
 		})
 		button.Activated:Connect(function()
 			Audio.play("click")
-			Ui.open(b.window)
+			if b.action then
+				b.action()
+			else
+				Ui.open(b.window)
+			end
 		end)
 		if b.window == "Missions" then
 			local dot = Ui.label({

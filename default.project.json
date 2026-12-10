@@ -49,6 +49,12 @@
         },
         "Vote": {
           "$className": "RemoteEvent"
+        },
+        "Winner": {
+          "$className": "RemoteEvent"
+        },
+        "React": {
+          "$className": "RemoteEvent"
         }
       }
     },

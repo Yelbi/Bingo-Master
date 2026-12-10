@@ -2,7 +2,7 @@
 -- Elegir un lobby lleva al jugador allí, con una cortina que tapa el viaje. Cada lobby de modo tiene su propio
 -- mapa; en todos se juega desde que llegas (sentarse en las mesas es opcional).
 -- Arriba el logo; en el centro el lobby principal y los cuatro modos, cada uno con un cartoncito de muestra;
--- abajo, tienda, misiones, ranking y ajustes.
+-- abajo, tienda, misiones, ranking, ajustes e invitar amigos.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -199,11 +199,21 @@ local function playersPill(folder: Instance, parent: Instance, props: { [string]
 	local pill = Ui.label(props, { Ui.round(), Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 12) }) })
 	local function refresh()
 		local n = folder:GetAttribute("Players") or 0
-		pill.Text = if n == 0 then "○  nadie todavía" elseif n == 1 then "●  1 jugando" else "●  " .. n .. " jugando"
+		local friends = Ui.friendsIn(folder.Name)
+		pill.Text = (if n == 0 then "○  nadie todavía" elseif n == 1 then "●  1 jugando" else "●  " .. n .. " jugando")
+			.. (if friends == 1 then "  ·  1 amigo" elseif friends > 1 then "  ·  " .. friends .. " amigos" else "")
 		pill.TextColor3 = if n > 0 then C.lime else C.sub
 	end
 	folder:GetAttributeChangedSignal("Players"):Connect(refresh)
 	refresh()
+	task.spawn(function() -- los amigos se mueven entre lobbies sin que cambie el total
+		while true do
+			task.wait(2)
+			if gui.Enabled then
+				refresh()
+			end
+		end
+	end)
 	return pill
 end
 
@@ -325,13 +335,13 @@ for i = 2, #Bingo.LOBBIES do
 	lobbyCard(Bingo.LOBBIES[i], X0 + BIG_W + GAP + (k % 2) * (SMALL_W + GAP), CARDS_Y + (k // 2) * (SMALL_H + GAP), SMALL_W, SMALL_H, false)
 end
 
--- Tienda, misiones, ranking y ajustes
+-- Tienda, misiones, ranking, ajustes e invitar amigos
 local DOCK_W, DOCK_H = if compact then 140 else 156, if compact then 42 else 48
 local dock = Ui.new("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(W / 2, DOCK_Y),
-	Size = UDim2.fromOffset(4 * DOCK_W + 30, DOCK_H), BackgroundTransparency = 1, Parent = root,
+	Size = UDim2.fromOffset(5 * DOCK_W + 40, DOCK_H), BackgroundTransparency = 1, Parent = root,
 })
-Dock.new(dock, 4, DOCK_W, DOCK_H, 10, if compact then 16 else 18)
+Dock.new(dock, 5, DOCK_W, DOCK_H, 10, if compact then 16 else 18, false, true)
 
 -- Cerrar el menú solo tiene sentido si ya estás en un lobby.
 local close = Ui.button({

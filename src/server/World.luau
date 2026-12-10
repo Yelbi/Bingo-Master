@@ -16,11 +16,13 @@
 -- dibuja cada cliente en Screens.client.luau; lo que se mueve o brilla (etiquetas Bob, Tumbler, Twinkle, Spin,
 -- RideCar, Swing, Orbit, Fountain y LogoSign) lo anima Ambient.client.luau; lo que se usa (RideStop, VipSeat,
 -- GoldenBall, KickBall, Goal y Trampoline), Attractions.server.luau y Attractions.client.luau.
+-- En Navidad (Catalog.christmas) la plaza lleva adornos (ver «Navidad en la plaza») y, en cada cliente, nieve.
 
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
+local Catalog = require(ReplicatedStorage.Shared.Catalog)
 
 local World = {}
 local spawns: { [string]: CFrame } = {}
@@ -48,6 +50,10 @@ local CACTUS = Color3.fromHex("#4F9A5A")
 local BALLS = { Color3.fromHex("#2FB8FF"), Color3.fromHex("#FF2E88"), GOLD, Color3.fromHex("#8BD346"), Color3.fromHex("#9B6BFF") }
 local FLOWERS = { Color3.fromHex("#FF7A9C"), Color3.fromHex("#FFD447"), Color3.fromHex("#FFFFFF"), Color3.fromHex("#FF9F45"), Color3.fromHex("#C792FF") }
 local FLAGS = { GOLD, Color3.fromHex("#FF2E88"), Color3.fromHex("#2FB8FF"), Color3.fromHex("#8BD346"), Color3.fromHex("#FF8A3D"), Color3.fromHex("#9B6BFF") }
+local PINE = Color3.fromHex("#2D6A3E")
+local XMAS_FLAGS = { RED, PINE, GOLD, CREAM }
+-- shortcut: se mira al arrancar el servidor; uno que siga abierto el 7 de enero conserva los adornos hasta cerrarse
+local XMAS = Catalog.christmas()
 local WISTERIA = { Color3.fromHex("#9F7FEA"), Color3.fromHex("#BFA4F5"), Color3.fromHex("#E3D6FF") }
 local TITLE = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
 local NUMBER = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.ExtraBold)
@@ -739,6 +745,14 @@ end
 
 -- ───────────────────────── La plaza (lobby principal) ─────────────────────────
 
+-- farolas fuera de las diagonales (allí están los portales), a 66,5 del centro
+local PLAZA_LAMPS = { 15, 75, 105, 165, 195, 255, 285, 345 }
+local function lampAt(deg: number): Vector3
+	local a = math.rad(deg)
+	return Vector3.new(math.cos(a) * 66.5, FLOOR, math.sin(a) * 66.5)
+end
+local ringTrees: { { at: Vector3, size: number } } = {} -- los del anillo de la plaza (en Navidad llevan bolas)
+
 local function plaza()
 	terrain:FillBlock(CFrame.new(0, -6, 0), Vector3.new(1700, 8, 1700), M.Grass) -- las colinas del borde (plazaZones) caben
 	dirtCircle(Vector3.zero, 74)
@@ -780,22 +794,20 @@ local function plaza()
 		local a = (i - 0.5) / 8 * math.pi * 2
 		flowerBed(Vector3.new(math.cos(a) * 26, FLOOR, math.sin(a) * 26), 6)
 	end
-	-- farolas fuera de las diagonales (allí están los portales); las guirnaldas, en los huecos de los puntos cardinales
-	-- menos al sur (90°), donde se aparece: ahí quedaría entre la cámara y el jugador
-	local lampAt = function(deg: number): Vector3
-		local a = math.rad(deg)
-		return Vector3.new(math.cos(a) * 66.5, FLOOR, math.sin(a) * 66.5)
-	end
-	for _, deg in { 15, 75, 105, 165, 195, 255, 285, 345 } do
+	-- las guirnaldas, en los huecos de los puntos cardinales menos al sur (90°), donde se aparece: ahí quedaría entre
+	-- la cámara y el jugador. En Navidad, rojas, verdes, doradas y blancas.
+	for _, deg in PLAZA_LAMPS do
 		lamp(lampAt(deg), true)
 	end
 	for _, pair in { { 165, 195 }, { 255, 285 }, { 345, 375 } } do
-		bunting(lampAt(pair[1]) + Vector3.new(0, 9.3, 0), lampAt(pair[2]) + Vector3.new(0, 9.3, 0), 1.6)
+		bunting(lampAt(pair[1]) + Vector3.new(0, 9.3, 0), lampAt(pair[2]) + Vector3.new(0, 9.3, 0), 1.6, if XMAS then XMAS_FLAGS else nil)
 	end
 	for k = 0, 11 do
 		if k % 3 ~= 0 then -- en los puntos cardinales salen los caminos (al norte, además, el cartel con el bombo)
 			local a = math.rad(k * 30)
-			tree(Vector3.new(math.cos(a) * 82, 0, math.sin(a) * 82), rng:NextNumber(1.1, 1.4), leafColor())
+			local at, size = Vector3.new(math.cos(a) * 82, 0, math.sin(a) * 82), rng:NextNumber(1.1, 1.4)
+			tree(at, size, leafColor())
+			table.insert(ringTrees, { at = at, size = size })
 		end
 	end
 
@@ -1725,19 +1737,24 @@ local GLASS = Color3.fromHex("#DDEFF7")
 local CRYSTALS = { Color3.fromHex("#BFA4F5"), Color3.fromHex("#A9D8F2"), Color3.fromHex("#F6C3D5") }
 local SMALL_SCREEN = Vector3.new(10.4, 5.85, 0.4) -- la proporción de la gigante: se dibuja igual, en pequeño
 
--- Bola dorada escondida (etiqueta GoldenBall): la primera vez que la tocas, monedas (Attractions.server.luau).
-local goldenCount = 0
-local function goldenBall(at: Vector3)
-	goldenCount += 1
-	local ball = sphere(at + Vector3.new(0, 1.8, 0), 2.2, GOLD, M.Metal, { Name = "BolaDorada", CanCollide = false, Reflectance = 0.15, CastShadow = false })
-	particles(ball, {
-		Name = "Brillo", Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(Color3.fromHex("#FFE9A8")),
-		Rate = 3, Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(0.5, 1.5), Size = NumberSequence.new(0.5, 0),
-		Transparency = NumberSequence.new(0.2, 1), SpreadAngle = Vector2.new(180, 180), LightEmission = 0.3,
-	})
-	ball:SetAttribute("GoldenBall", goldenCount)
-	ball:AddTag("GoldenBall")
-	bob({ ball }, 0.4, 1.1)
+-- Sitios donde se puede esconder una bola dorada: cada semana salen World.GOLDEN de ellos (World.placeGolden).
+-- El número de sitio es el id de la bola en el perfil ("g<n>"): el orden de las llamadas es fijo, así todos los
+-- servidores numeran igual. Un sitio que no se pudo medir queda en false (sin correr la cuenta de los demás).
+local goldenSpots: { Vector3 | false } = {}
+local function goldenBall(at: Vector3?)
+	table.insert(goldenSpots, at or false)
+	rng:NextNumber(0, 2 * math.pi) -- la fase que sacaba aquí bob(): así el resto del mundo sale igual que antes
+end
+-- Un sitio en el suelo de (x, z): se mide al final de build, cuando el terreno ya responde a los rayos.
+local function goldenGround(x: number, z: number)
+	table.insert(goldenSpots, false)
+	local i = #goldenSpots
+	table.insert(groves, function()
+		local hit = workspace:Raycast(Vector3.new(x, 400, z), Vector3.new(0, -600, 0), groundParams)
+		if hit and hit.Material ~= M.Water then
+			goldenSpots[i] = hit.Position - Vector3.new(0, 0.3, 0)
+		end
+	end)
 end
 
 -- Camino de tierra recto de `a` a `b`, de `width` de ancho (en un eje: el terreno solo se pinta por cajas).
@@ -2160,9 +2177,7 @@ local function peak()
 		-- y otra a media ladera
 		local slope = PEAK + side * 80 + UPHILL * 60
 		local ground = workspace:Raycast(slope + Vector3.new(0, PEAK_H + 50, 0), Vector3.new(0, -PEAK_H - 100, 0), groundParams)
-		if ground then
-			goldenBall(ground.Position - Vector3.new(0, 0.3, 0))
-		end
+		goldenBall(if ground then ground.Position - Vector3.new(0, 0.3, 0) else nil)
 	end)
 end
 
@@ -2273,9 +2288,7 @@ local function cave()
 	-- otra arriba del todo
 	table.insert(groves, function()
 		local hit = workspace:Raycast(CAVE + Vector3.new(24, 300, -20), Vector3.new(0, -400, 0), groundParams)
-		if hit then
-			goldenBall(hit.Position - Vector3.new(0, 0.3, 0))
-		end
+		goldenBall(if hit then hit.Position - Vector3.new(0, 0.3, 0) else nil)
 	end)
 end
 
@@ -2614,6 +2627,141 @@ local function field(c: Vector3)
 	goldenBall(c + Vector3.new(14, 0, W / 2 + 24))
 end
 
+-- ── Navidad en la plaza ──
+-- Del 1 de diciembre al 6 de enero: dos abetos grandes con regalos y un muñeco de nieve a cada lado de la plaza,
+-- abetos pequeños en las salidas de los caminos, coronas en las farolas, bolas en los árboles del anillo y los
+-- banderines rojos y verdes (en plaza()). La nieve la pone cada cliente (Ambient, con el atributo Navidad).
+-- Todo con su propio Random: el resto del mundo (rng) sale igual con adornos o sin ellos.
+
+local CONE = "rbxassetid://1033714" -- el cono de Roblox: a escala 1 mide 2,0093 × 0,75 × 2,0093, centrado en su pieza
+local PINE_LIGHT = Color3.fromHex("#3F8A4E")
+local BAUBLES = { RED, GOLD, Color3.fromHex("#E6ECF4") }
+local PAPER = { RED, PINE, GOLD, Color3.fromHex("#3F6FC6"), CREAM }
+local FIR_TIERS = { { 0.12, 0.4, 0.58 }, { 0.32, 0.36, 0.47 }, { 0.51, 0.32, 0.36 }, { 0.68, 0.32, 0.25 } } -- base, alto y ancho de cada piso (× altura)
+
+-- Cono de ancho `w` y largo `len` con la base en `base` y la punta hacia `dir` (unitario). Solo se ve: no choca.
+local function cone(base: Vector3, dir: Vector3, w: number, len: number, color: Color3, props: { [string]: any }?): Part
+	local side = if math.abs(dir.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis:Cross(dir).Unit
+	local p = props or {}
+	p.Size, p.CFrame, p.Color = Vector3.new(w, len, w), CFrame.fromMatrix(base + dir * (len / 2), side, dir), color
+	p.CanCollide, p.CanQuery = false, false
+	local c = part(p)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.FileMesh
+	mesh.MeshId = CONE
+	mesh.Scale = Vector3.new(w / 2.0093, len / 0.75, w / 2.0093)
+	mesh.Parent = c
+	return c
+end
+
+-- Estrella dorada de cinco puntas, doble (dos cruzadas): se ve igual desde cualquier lado.
+local function star(c: Vector3, s: number, glow: boolean)
+	for _, turn in { 0, math.pi / 2 } do
+		local f = CFrame.Angles(0, turn, 0)
+		for k = 0, 4 do
+			local a = math.pi / 2 + k * 2 * math.pi / 5
+			cone(c, f:VectorToWorldSpace(Vector3.new(math.cos(a), math.sin(a), 0)), 0.42 * s, s, GOLD, { Reflectance = 0.2, CastShadow = false })
+		end
+	end
+	local heart = sphere(c, 0.5 * s, GOLD, M.Metal, { CanCollide = false, CastShadow = false })
+	if glow then
+		light(heart, Color3.fromRGB(255, 214, 150), 14, 0.7)
+	end
+end
+
+-- Abeto de cuatro pisos de `h` de alto: bolas y bombillas cálidas por el borde de cada piso y la estrella arriba.
+-- Choca un cilindro invisible (la caja de un cono sería un cuadrado).
+local function fir(at: Vector3, h: number, xr: Random)
+	cyl(at, 0.09 * h, 0.22 * h, WOOD_DARK, M.Wood)
+	cyl(at, 0.42 * h, 0.8 * h, PINE, M.SmoothPlastic, { Transparency = 1 })
+	for k, t in FIR_TIERS do
+		local y, len, w = t[1] * h, t[2] * h, t[3] * h
+		cone(at + Vector3.new(0, y, 0), Vector3.yAxis, w, len, PINE:Lerp(PINE_LIGHT, (k - 1) / 3))
+		local r = 0.4 * w + 0.01 * h -- a un quinto de la altura del piso, el cono mide 0,4·w de radio
+		local n = math.max(4, math.floor(2 * math.pi * r / (0.13 * h)))
+		local turn = xr:NextNumber(0, 2 * math.pi)
+		for i = 1, n do
+			local a = turn + i / n * 2 * math.pi
+			local p = at + Vector3.new(math.cos(a) * r, y + 0.2 * len + xr:NextNumber(-0.03, 0.03) * h, math.sin(a) * r)
+			if i % 2 == 0 then
+				bulb(p, 0.032 * h)
+			else
+				sphere(p, 0.05 * h, BAUBLES[xr:NextInteger(1, #BAUBLES)], M.SmoothPlastic, { Reflectance = 0.15, CanCollide = false, CastShadow = false })
+			end
+		end
+	end
+	star(at + Vector3.new(0, 1.05 * h, 0), 0.09 * h, h > 20)
+end
+
+-- Regalo: caja de un color con cinta cruzada y lazo, un poco girada.
+local function present(at: Vector3, xr: Random)
+	local size = Vector3.new(xr:NextNumber(1.4, 2.6), xr:NextNumber(1.1, 2.2), xr:NextNumber(1.4, 2.6))
+	local f = CFrame.new(at + Vector3.new(0, size.Y / 2, 0)) * CFrame.Angles(0, xr:NextNumber(0, math.pi), 0)
+	local color = PAPER[xr:NextInteger(1, #PAPER)]
+	local ribbon = if color == GOLD or color == CREAM then RED else GOLD
+	piece(f, size, CFrame.identity, color)
+	piece(f, Vector3.new(size.X + 0.06, size.Y + 0.06, 0.32), CFrame.identity, ribbon, M.Fabric, { CanCollide = false })
+	piece(f, Vector3.new(0.32, size.Y + 0.06, size.Z + 0.06), CFrame.identity, ribbon, M.Fabric, { CanCollide = false })
+	sphere((f * CFrame.new(0, size.Y / 2 + 0.2, 0)).Position, 0.6, ribbon, M.Fabric, { CanCollide = false, CastShadow = false })
+end
+
+-- Corona de hojas con lazo rojo, colgada de un poste por el lado que mira a `toward`.
+local function wreath(at: Vector3, toward: Vector3)
+	local f = CFrame.lookAt(at + toward * 0.32, at + toward * 2)
+	for k = 1, 9 do
+		local a = k / 9 * 2 * math.pi
+		sphere((f * CFrame.new(math.cos(a) * 0.95, math.sin(a) * 0.95, 0)).Position, 0.78, PINE:Lerp(LEAF, (k % 3) * 0.2), M.Grass, { CanCollide = false, CastShadow = false })
+	end
+	sphere((f * CFrame.new(0, -0.95, -0.25)).Position, 0.42, RED, M.Fabric, { CanCollide = false, CastShadow = false })
+	for _, s in { -1, 1 } do
+		piece(f, Vector3.new(0.22, 0.75, 0.08), CFrame.new(s * 0.25, -1.35, -0.3) * CFrame.Angles(0, 0, s * 0.35), RED, M.Fabric, { CanCollide = false, CastShadow = false })
+	end
+end
+
+-- Las cuatro copas de tree() (centro respecto al pie del tronco y radio, por tamaño de árbol).
+local CROWNS = { { Vector3.new(0, 8.1, 0), 3.7 }, { Vector3.new(2.1, 6.7, 0.8), 2.6 }, { Vector3.new(-1.8, 7, -1.2), 2.8 }, { Vector3.new(0.4, 10.1, -0.6), 2.3 } }
+
+local function christmas()
+	local xr = Random.new(1225)
+	-- los dos grandes, al este y al oeste (entre las mesas y las farolas), con regalos y un muñeco de nieve que mira
+	-- hacia donde se aparece
+	for _, s in { -1, 1 } do
+		local at = Vector3.new(s * 56, FLOOR, 0)
+		fir(at, 26, xr)
+		for k = 1, 7 do
+			local a = k / 7 * 2 * math.pi + xr:NextNumber(-0.3, 0.3)
+			present(at + Vector3.new(math.cos(a), 0, math.sin(a)) * xr:NextNumber(4, 6), xr)
+		end
+		snowman(Vector3.new(s * 44, FLOOR, 4), Vector3.new(-s * 0.6, 0, 0.8))
+	end
+	-- pequeños a los lados de las salidas de los caminos (al norte no: allí están el cartel, el bombo y el trono)
+	for _, xz in { { 80, -10 }, { 80, 10 }, { -80, -10 }, { -80, 10 }, { -10, 80 }, { 10, 80 } } do
+		fir(Vector3.new(xz[1], 0, xz[2]), 14, xr)
+	end
+	for _, deg in PLAZA_LAMPS do
+		local post = lampAt(deg)
+		wreath(post + Vector3.new(0, 6.4, 0), Vector3.new(-post.X, 0, -post.Z).Unit)
+	end
+	-- bolas por fuera de las copas: cada una, donde su rayo desde el centro de la copa grande sale de la última copa
+	local center = CROWNS[1][1]
+	for _, t in ringTrees do
+		for i = 1, 10 do
+			local a, y = i / 10 * 2 * math.pi + xr:NextNumber(-0.2, 0.2), xr:NextNumber(-0.4, 0.6)
+			local d = Vector3.new(math.cos(a) * math.sqrt(1 - y * y), y, math.sin(a) * math.sqrt(1 - y * y))
+			local reach = 0
+			for _, crown in CROWNS do
+				local rel = crown[1] - center
+				local b = d:Dot(rel)
+				local disc = b * b - rel:Dot(rel) + crown[2] * crown[2]
+				if disc >= 0 then
+					reach = math.max(reach, b + math.sqrt(disc))
+				end
+			end
+			sphere(t.at + (center + d * reach) * t.size, 1, BAUBLES[i % #BAUBLES + 1], M.SmoothPlastic, { Reflectance = 0.15, CanCollide = false, CastShadow = false })
+		end
+	end
+end
+
 -- ── Todo junto ──
 
 local function plazaZones()
@@ -2652,6 +2800,11 @@ local function plazaZones()
 
 	throne(Vector3.new(-16, 0, -78), Vector3.zAxis)
 	goldenBall(Vector3.new(-30, 0, -93)) -- detrás del cartel
+	-- más sitios para las bolas doradas, por el bosque entre las zonas (cada semana tocan otros)
+	for _, xz in { { 60, -140 }, { -60, -160 }, { -200, -120 }, { -200, 140 }, { -120, 260 }, { 150, 170 },
+		{ 130, 80 }, { 250, 90 }, { 220, -100 }, { 100, -230 }, { -100, -420 }, { 330, 150 } } do
+		goldenGround(xz[1], xz[2])
+	end
 	park()
 	peak()
 	cave()
@@ -2685,6 +2838,10 @@ local function build()
 	lighting()
 	plaza()
 	plazaZones()
+	if XMAS then
+		christmas()
+	end
+	workspace:SetAttribute("Navidad", XMAS) -- la nieve de cada cliente (Ambient)
 	for i = 2, #Bingo.LOBBIES do
 		local info = Bingo.LOBBIES[i]
 		local make, at = MAPS[info.key], MAP_AT[info.key]
@@ -2724,6 +2881,64 @@ function World.place(player: Player, spot: CFrame)
 	end
 	if character and character.Parent then
 		character:PivotTo(spot)
+	end
+end
+
+-- Bolas doradas de la semana: GOLDEN sitios sorteados con la semana como semilla (todos los servidores sacan los
+-- mismos). Cada vez son bolas nuevas (Attractions las escucha por la etiqueta GoldenBall). Se salta un sitio en el
+-- que la bola chocaría con algo sólido; en Studio se avisa, para corregirlo.
+World.GOLDEN = 12
+local goldenFolder: Folder? = nil
+function World.placeGolden(week: number)
+	if goldenFolder then
+		goldenFolder:Destroy()
+	end
+	local holder = Instance.new("Folder")
+	holder.Name = "BolasDoradas"
+	holder.Parent = folder
+	goldenFolder = holder
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { holder }
+	local free = {}
+	for i, at in goldenSpots do
+		if at then
+			table.insert(free, i)
+		end
+	end
+	local pick, placed = Random.new(week), 0
+	while placed < World.GOLDEN and #free > 0 do
+		local i = table.remove(free, pick:NextInteger(1, #free))
+		local spot = goldenSpots[i] :: Vector3
+		local ball = sphere(spot + Vector3.new(0, 1.8, 0), 2.2, GOLD, M.Metal, {
+			Name = "BolaDorada" .. i, CanCollide = false, Reflectance = 0.15, CastShadow = false, Parent = holder,
+		})
+		local blocked = nil
+		for _, other in workspace:GetPartsInPart(ball, params) do
+			if other.CanCollide and other.Transparency < 1 then
+				blocked = other
+				break
+			end
+		end
+		if blocked then
+			if game:GetService("RunService"):IsStudio() then
+				warn("Bolas doradas: el sitio " .. i .. " choca con " .. blocked:GetFullName())
+			end
+			ball:Destroy()
+		else
+			particles(ball, {
+				Name = "Brillo", Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(Color3.fromHex("#FFE9A8")),
+				Rate = 3, Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(0.5, 1.5), Size = NumberSequence.new(0.5, 0),
+				Transparency = NumberSequence.new(0.2, 1), SpreadAngle = Vector2.new(180, 180), LightEmission = 0.3,
+			})
+			ball:SetAttribute("GoldenBall", i)
+			ball:SetAttribute("Amp", 0.4)
+			ball:SetAttribute("Speed", 1.1)
+			ball:SetAttribute("Phase", pick:NextNumber(0, 2 * math.pi))
+			ball:AddTag("Bob")
+			ball:AddTag("GoldenBall")
+			placed += 1
+		end
 	end
 end
 

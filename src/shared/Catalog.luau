@@ -87,6 +87,23 @@ for _, m in Catalog.MISSIONS do
 	Catalog.missionById[m.id] = m
 end
 
+-- Insignias de Roblox. id = el número que da Roblox al crearla; 0 = todavía no está creada (no se da).
+-- Se dan en Economy.badge, una vez por jugador.
+-- Creadas el 10/12/2026 con su icono (assets/dibujos.py, insignia-*.png); nombre y texto, los mismos que en Roblox.
+Catalog.BADGES = {
+	stage = { id = 4220778047998028, name = "Primera etapa", text = "Gana tu primera etapa en Bingo Master." },
+	bingo = { id = 2209381147812027, name = "¡Bingo!", text = "Gana la última etapa de una partida: el cartón lleno (en la Lotería, la tabla llena)." },
+	modes = { id = 3680133824944927, name = "Los 4 modos", text = "Juega una partida de cada modo: Americano, Británico, Lotería y Bingo 80." },
+	golden = { id = 1216280711652038, name = "Bolas doradas", text = "Encuentra todas las bolas doradas de la semana en la plaza." },
+	level10 = { id = 4191659905174643, name = "Nivel 10", text = "Llega al nivel 10 jugando al bingo." },
+}
+
+-- Navidad en la plaza (adornos y nieve): del 1 de diciembre al 6 de enero, Reyes incluido (fecha UTC).
+function Catalog.christmas(t: number?): boolean
+	local d = os.date("!*t", t or os.time())
+	return d.month == 12 or (d.month == 1 and d.day <= 6)
+end
+
 -- Días desde 1970 (UTC) y semanas que empiezan el lunes (el 1/1/1970 fue jueves).
 function Catalog.day(t: number?): number
 	return (t or os.time()) // 86400

@@ -355,6 +355,23 @@ function Bingo.ballLabel(mode, n: number): string
 	return tostring(n)
 end
 
+-- Lo que dice en voz alta el cantor (Caller.client.luau): la letra y el número, el número o el nombre de la carta.
+function Bingo.speech(mode, n: number): string
+	if mode.deck then
+		return Bingo.DECK[n]
+	elseif mode.balls == 75 then
+		local c = (n - 1) // 15 + 1
+		return string.sub("BINGO", c, c) .. ", " .. n
+	end
+	return tostring(n)
+end
+
+-- Reacciones a quien canta una etapa: dibujos de la Lotería (icon = posición en Bingo.ICONS).
+Bingo.REACTIONS = {
+	{ name = "corazon", icon = 4 }, { name = "estrella", icon = 3 }, { name = "trofeo", icon = 27 },
+	{ name = "aplauso", icon = 10 }, { name = "fuego", icon = 32 },
+}
+
 -- Cuántas casillas le faltan al cartón para completar la etapa (0 = la completa). has[n] == true si el número n
 -- cuenta (salió y está marcado); las casillas sin número no hacen falta.
 -- figure = la figura sorteada para esa etapa (solo importa en las etapas de figura).

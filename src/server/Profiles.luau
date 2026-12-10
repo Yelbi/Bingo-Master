@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
 
@@ -19,7 +20,9 @@ local AUTOSAVE = 120
 
 local store = nil
 do
-	local ok, result = pcall(DataStoreService.GetDataStore, DataStoreService, "Perfiles_v1")
+	-- En Studio, un almacén aparte: las pruebas no tocan el progreso real de nadie.
+	local name = if RunService:IsStudio() then "Perfiles_studio" else "Perfiles_v1"
+	local ok, result = pcall(DataStoreService.GetDataStore, DataStoreService, name)
 	store = if ok then result else nil
 end
 
@@ -33,11 +36,14 @@ local function template()
 		daily = { day = 0, streak = 0 }, -- último día reclamado y racha
 		missions = { day = 0, list = {} }, -- list = { { id, progress, claimed } }
 		week = { id = 0, coins = 0 }, -- monedas ganadas jugando esta semana (ranking)
-		stats = { games = 0, stages = 0, wins = 0 },
-		settings = { music = 0.5, sfx = 0.75, calm = false, cards = Bingo.DEFAULT_CARDS }, -- cards = cartones por partida
+		stats = { games = 0, stages = 0, wins = 0, modes = {} }, -- modes[modo] = partidas jugadas de ese modo
+		-- cards = cartones por partida; voice = el cantor dice cada bola en voz alta
+		settings = { music = 0.5, sfx = 0.75, calm = false, cards = Bingo.DEFAULT_CARDS, voice = true },
 		tutorial = false,
 		receipts = {}, -- últimas compras con Robux ya entregadas
-		found = {}, -- bolas doradas encontradas en la plaza ("g1", "g2"…)
+		found = {}, -- bolas doradas encontradas esta semana ("g1", "g2"…: el número de su sitio, ver World)
+		goldWeek = 0, -- semana de esas bolas: cada lunes cambian de sitio y se pueden buscar otra vez
+		badges = {}, -- insignias ya dadas (clave de Catalog.BADGES = true)
 	}
 end
 

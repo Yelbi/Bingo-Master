@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
 local UserService = game:GetService("UserService")
 local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
 
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Profiles = require(script.Parent.Profiles)
@@ -17,7 +18,8 @@ local written: { [number]: number } = {} -- [UserId] = monedas ya guardadas esta
 local names: { [number]: string } = {}
 
 local function store(week: number): OrderedDataStore?
-	local ok, result = pcall(DataStoreService.GetOrderedDataStore, DataStoreService, "Ranking_" .. week)
+	local prefix = if RunService:IsStudio() then "RankingStudio_" else "Ranking_" -- las pruebas de Studio, aparte
+	local ok, result = pcall(DataStoreService.GetOrderedDataStore, DataStoreService, prefix .. week)
 	return if ok then result else nil
 end
 

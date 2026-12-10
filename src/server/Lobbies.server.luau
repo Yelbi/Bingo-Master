@@ -1,4 +1,4 @@
--- Lobbies siempre activos mientras tengan jugadores: partida → 3 etapas → ganadores → 1 minuto → siguiente.
+-- Lobbies siempre activos mientras tengan jugadores: partida → 3 etapas → ganadores → 30 s → siguiente.
 -- Todo se decide aquí; el cliente solo muestra el estado y manda sus marcas al cantar.
 --
 -- Estado que ven los clientes (atributos de ReplicatedStorage.LobbyState.<lobby>):
@@ -9,6 +9,8 @@
 --   Turbo (la partida va en turbo), VotesNormal y VotesTurbo (votos para la próxima partida)
 -- Y en cada jugador: Lobby (clave), Cards (JSON: {game, mode, cards}), Travel (clave, mientras cruza un portal)
 -- y Vote ("normal" | "turbo": su voto para la próxima partida).
+-- Al cantar una etapa, Remotes.Winner avisa a todo el lobby (con quién ganó, para ver su avatar) y durante un rato
+-- se puede reaccionar (Remotes.React, con los dibujos de Bingo.REACTIONS): el servidor lo reparte a todos.
 --
 -- Turbo: en los lobbies de cada modo, mientras se espera, se vota NORMAL o TURBO; gana turbo solo si tiene
 -- más votos (empate = normal). El lobby principal siempre juega normal.
@@ -20,11 +22,14 @@ local HttpService = game:GetService("HttpService")
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
 local World = require(script.Parent.World)
 local Economy = require(script.Parent.Economy)
+local Analytics = require(script.Parent.Analytics)
 local Remotes = ReplicatedStorage.Remotes
 
 local FIRST_WAIT = 15 -- s hasta la primera partida cuando alguien entra a un lobby vacío
-local BETWEEN_GAMES = 60 -- s entre partidas, mientras se muestran los ganadores
+local BETWEEN_GAMES = 30 -- s entre partidas, mientras se muestran los ganadores
 local GRACE_TICKS = 5 -- turnos extra para cantar después de la última bola
+local REACT_WINDOW = 15 -- s tras cantar una etapa en los que se puede reaccionar
+local REACT_GAP = 1 -- s entre dos reacciones de un mismo jugador
 
 local now = function()
 	return workspace:GetServerTimeNow()
@@ -39,7 +44,7 @@ for _, info in Bingo.LOBBIES do
 	folder:SetAttribute("Phase", "idle")
 	folder:SetAttribute("Players", 0)
 	folder.Parent = state
-	lobbies[info.key] = { info = info, folder = folder, members = {}, game = nil, lastMode = nil }
+	lobbies[info.key] = { info = info, folder = folder, members = {}, game = nil, lastMode = nil, lastWin = 0 }
 end
 state.Parent = ReplicatedStorage
 local gameCount = 0 -- único entre lobbies: el cliente lo usa para saber si sus marcas siguen valiendo
@@ -68,6 +73,7 @@ local function deal(lobby, player: Player)
 	if not cards then
 		cards = Bingo.deal(g.mode, Economy.cardCount(player))
 		g.cards[player.UserId] = cards
+		Analytics.gameStep(player, g.id, 1, g.mode.key)
 	end
 	player:SetAttribute("Cards", HttpService:JSONEncode({ game = g.id, mode = g.mode.key, cards = cards }))
 end
@@ -128,6 +134,7 @@ local function joinNow(player: Player, key: string)
 		player:SetAttribute("Lobby", key)
 		lobby.folder:SetAttribute("Players", countMembers(lobby))
 		deal(lobby, player)
+		Analytics.onboarding(player, 2)
 	end
 	World.place(player, spot)
 end
@@ -223,6 +230,7 @@ local function playGame(lobby)
 	-- quien jugó hasta el final cobra la partida y ve su resumen
 	for player in lobby.members do
 		if g.cards[player.UserId] then
+			Analytics.gameStep(player, g.id, 2, key)
 			local coins, xp, up = Economy.gamePlayed(player, key)
 			local e = g.earned[player.UserId] or { coins = 0, xp = 0, levelUp = false }
 			Remotes.Summary:FireClient(player, { game = g.id, coins = e.coins + coins, xp = e.xp + xp, levelUp = e.levelUp or up })
@@ -313,11 +321,37 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 			Remotes.Celebrate:FireClient(player, {
 				stage = stage, final = final, call = Bingo.callText(g.mode, stage), coins = coins, xp = xp, levelUp = up,
 			})
+			lobby.lastWin = os.clock()
+			local news = {
+				game = g.id, userId = player.UserId, name = player.DisplayName, stage = stage, final = final,
+				call = Bingo.callText(g.mode, stage), stageName = Bingo.stageName(g.mode, stage, g.figures[stage]),
+			}
+			for member in lobby.members do
+				Remotes.Winner:FireClient(member, news)
+			end
 			return true, nil
 		end
 	end
+	Analytics.custom(player, "CantoFallido", { g.mode.key, g.stage })
 	return false, "Todavía no tienes " .. Bingo.stageName(g.mode, g.stage, g.figures[g.stage])
 end
+
+-- Reacción a quien acaba de cantar (kind = posición en Bingo.REACTIONS): la ve todo el lobby.
+local lastReact: { [Player]: number } = {}
+Remotes.React.OnServerEvent:Connect(function(player: Player, kind: any)
+	local lobby = lobbyOf(player)
+	if not lobby or typeof(kind) ~= "number" or not Bingo.REACTIONS[kind] or os.clock() - lobby.lastWin > REACT_WINDOW then
+		return
+	end
+	if os.clock() - (lastReact[player] or 0) < REACT_GAP then
+		return
+	end
+	lastReact[player] = os.clock()
+	for member in lobby.members do
+		Remotes.React:FireClient(member, { kind = kind, name = player.DisplayName, userId = player.UserId })
+	end
+	Analytics.custom(player, "Reaccion", { Bingo.REACTIONS[kind].name })
+end)
 
 -- Voto NORMAL o TURBO para la próxima partida (solo en los lobbies de un modo y mientras no se juega).
 local lastVote: { [Player]: number } = {}
@@ -390,7 +424,7 @@ for _, player in Players:GetPlayers() do
 end
 Players.PlayerRemoving:Connect(function(player)
 	leave(player)
-	lastClaim[player], lastVote[player], joining[player] = nil, nil, nil
+	lastClaim[player], lastVote[player], joining[player], lastReact[player] = nil, nil, nil, nil
 end)
 
 for _, lobby in lobbies do

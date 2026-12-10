@@ -1,4 +1,4 @@
--- Ajustes: volumen de música y efectos, menos efectos y repetir el tutorial. Se guardan con el progreso
+-- Ajustes: volumen de música y efectos, menos efectos, el cantor con voz y repetir el tutorial. Se guardan con el progreso
 -- (Economy.saveSettings). Los cartones por partida se eligen en el propio juego, entre partidas.
 
 local Players = game:GetService("Players")
@@ -11,19 +11,19 @@ local C, F = Ui.C, Ui.F
 local player = Players.LocalPlayer
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
-local gui, body = Ui.window("Settings", "AJUSTES", 660, 500, "sliders", Color3.fromHex("#C9D2F5"))
+local gui, body = Ui.window("Settings", "AJUSTES", 660, 580, "sliders", Color3.fromHex("#C9D2F5"))
 local BW, BH = body.Size.X.Offset, body.Size.Y.Offset
 local compact = BH < 400
 local ROW_H = if compact then 62 else 72
 local STEP = ROW_H + (if compact then 8 else 10)
 local LEVELS = { 0, 0.25, 0.5, 0.75, 1 }
 
-local current = { music = 0.5, sfx = 0.75, calm = false }
+local current = { music = 0.5, sfx = 0.75, calm = false, voice = true }
 local renderers = {}
 
 local function save()
 	-- solo lo de esta ventana: los cartones por partida se eligen en el propio juego
-	Remotes.SaveSettings:FireServer({ music = current.music, sfx = current.sfx, calm = current.calm })
+	Remotes.SaveSettings:FireServer({ music = current.music, sfx = current.sfx, calm = current.calm, voice = current.voice })
 	for _, r in renderers do
 		r()
 	end
@@ -109,8 +109,9 @@ end
 volumeRow("music", "note", "MÚSICA", "La música de fondo del juego.", 0, C.cyan)
 volumeRow("sfx", "levels", "EFECTOS DE SONIDO", "Bolas, sellos, botones y celebraciones.", STEP, C.lime)
 toggleRow("calm", "moon", "MENOS EFECTOS", "Sin confeti ni animaciones grandes al ganar.", STEP * 2, C.violet)
+toggleRow("voice", "mic", "CANTOR CON VOZ", "Dice en voz alta cada bola que sale.", STEP * 3, C.magenta)
 
-local tutorialRow = rowFrame("?", "TUTORIAL", "Vuelve a ver cómo se juega, paso a paso.", STEP * 3, C.gold)
+local tutorialRow = rowFrame("?", "TUTORIAL", "Vuelve a jugar la partida guiada, paso a paso.", STEP * 4, C.gold)
 local tutorial = Ui.button({
 	Text = "VER OTRA VEZ", TextSize = 16, BackgroundColor3 = C.gold,
 	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, 0), Size = UDim2.fromOffset(150, ROW_H - 28), Parent = tutorialRow,

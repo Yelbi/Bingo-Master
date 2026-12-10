@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Dibujos de Bingo Master: las 36 cartas de la Lotería, la corona y los sellos de los marcadores.
+# Dibujos de Bingo Master: las 36 cartas de la Lotería, la corona, los sellos de los marcadores, los iconos de la tienda y las insignias.
 # Cada dibujo es un SVG escrito a mano (contorno oscuro, colores con degradado y un brillo) que resvg pasa a PNG
 # de 256×256 en assets/iconos/. Uso: python3 assets/dibujos.py [hoja.png]  (la hoja es una muestra de todos).
 # Para subirlos, Studio (con Vinegar) solo ve ~/Documentos y ~/Imágenes: se copian a ~/Imágenes/bingo-master.
@@ -692,6 +692,61 @@ def producto_galaxia() -> str:  # icono del producto Marcador Galaxia: el sello 
             + sparkle(210, 50, 18, '#FFE9A0', 0) + sparkle(50, 210, 11, '#FFE9A0', 0))
 
 
+# ---------------------------------------------------------------- insignias (Roblox las recorta en círculo)
+
+def anillo() -> str:  # borde dorado de las insignias, justo dentro del recorte
+    return (f'<circle cx="128" cy="128" r="120" fill="none" stroke="{OUT}" stroke-width="13"/>'
+            '<circle cx="128" cy="128" r="120" fill="none" stroke="url(#gold)" stroke-width="7"/>')
+
+
+def rotulo_texto(text: str, x: float, y: float, size: float, fill: str = 'url(#gold)') -> str:  # texto con contorno
+    a = f'x="{x}" y="{y}" text-anchor="middle" font-family="Rubik" font-weight="900" font-size="{size}"'
+    return (f'<text {a} fill="{OUT}" stroke="{OUT}" stroke-width="{size * 0.2:.1f}" stroke-linejoin="round">{text}</text>'
+            f'<text {a} fill="{fill}">{text}</text>')
+
+
+def insignia_etapa() -> str:  # Primera etapa: medalla con un 1
+    medal = (f'<polygon points="204,18 160,18 116,128 152,140" fill="url(#red)" {s()}/>'
+             + f'<polygon points="52,18 96,18 140,128 104,140" fill="url(#blue)" {s()}/>'
+             + '<path d="M 74,24 L 120,130" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="5"/>'
+             + f'<circle cx="128" cy="170" r="60" fill="url(#gold)" {s()}/>'
+             + f'<circle cx="128" cy="170" r="43" fill="url(#gold2_b)" {s(5)}/>'
+             + rotulo_texto('1', 128, 194, 64, '#FFF3B5') + hl('M 84,152 A 46,46 0 0 1 108,124', 8, 0.6))
+    return fondo() + f'<g transform="translate(128 124) scale(0.8) translate(-128 -128)">{medal}</g>' + anillo()
+
+
+def insignia_bingo() -> str:  # ¡Bingo!: el trofeo y BINGO debajo
+    return (fondo() + f'<g transform="translate(128 108) scale(0.66) translate(-128 -128)">{trofeo()}</g>'
+            + sparkle(56, 76, 12, '#FFE9A0', 0) + sparkle(204, 92, 9, '#FFE9A0', 0)
+            + rotulo_texto('BINGO', 128, 214, 46) + anillo())
+
+
+def insignia_modos() -> str:  # Los 4 modos: una bola de cada uno (la Lotería, con su sol)
+    sun = f'<g transform="translate(88 172) scale(0.21) translate(-128 -128)">{sol()}</g>'
+    return (fondo() + bola(88, 90, 40, 'blue', '75') + bola(168, 90, 40, 'pink', '90')
+            + f'<circle cx="88" cy="172" r="40" fill="url(#orange_b)" {s()}/><circle cx="88" cy="172" r="25" fill="url(#white_b)" {s(5)}/>' + sun
+            + bola(168, 172, 40, 'purple', '80') + anillo())
+
+
+def insignia_oro() -> str:  # Cazador de oro: una bola dorada con su estrella y destellos
+    return (fondo() + f'<circle cx="128" cy="132" r="76" fill="url(#gold_b)" {s()}/>'
+            + f'<circle cx="128" cy="132" r="46" fill="url(#white_b)" {s(6)}/>'
+            + f'<polygon points="{star_pts(128, 135, 34, 15)}" fill="url(#gold2_b)" {s(5)}/>'
+            + '<ellipse cx="96" cy="94" rx="22" ry="10" transform="rotate(-38 96 94)" fill="#FFFFFF" fill-opacity="0.6"/>'
+            + sparkle(52, 62, 16, '#FFE9A0', 0) + sparkle(206, 76, 12, '#FFE9A0', 0) + sparkle(204, 196, 9, '#FFE9A0', 0)
+            + anillo())
+
+
+def insignia_nivel() -> str:  # Nivel 10: estrella dorada con el 10 y NIVEL debajo
+    return (fondo() + f'<polygon points="{star_pts(128, 116, 92, 44)}" fill="url(#gold)" {s()}/>'
+            + f'<polygon points="{star_pts(128, 116, 50, 24)}" fill="#FFFFFF" fill-opacity="0.25"/>'
+            + rotulo_texto('10', 128, 136, 54, '#FFFFFF') + hl('M 98,84 L 112,62', 9, 0.6)
+            + rotulo_texto('NIVEL', 128, 222, 36) + anillo())
+
+
+INSIGNIAS = [('etapa', insignia_etapa), ('bingo', insignia_bingo), ('modos', insignia_modos), ('oro', insignia_oro), ('nivel', insignia_nivel)]
+
+
 def render(name: str, body: str, size: int = 256) -> str:
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">{defs()}{body}</svg>'
     out = os.path.join(DEST, name + '.png')
@@ -715,7 +770,9 @@ def main():
     made.append(render('pase-vip', pase_vip(), 512))
     made.append(render('producto-galaxia', producto_galaxia(), 512))
     made.append(render('icono-juego', icono_juego(), 512))
-    assert len(made) == 36 + 1 + 9 + 3, len(made)
+    for name, draw in INSIGNIAS:
+        made.append(render(f'insignia-{name}', draw(), 512))
+    assert len(made) == 36 + 1 + 9 + 3 + len(INSIGNIAS), len(made)
     print(f'{len(made)} dibujos en {DEST}')
     if len(sys.argv) > 1:  # hoja de muestra: grande sobre el color de una casilla y pequeña como en un móvil
         from PIL import Image

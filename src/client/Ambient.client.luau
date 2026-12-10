@@ -10,6 +10,7 @@
 --   Orbit     gaviotas y carpas que dan vueltas (Center, Radius, Speed, Phase y, si los hay, Bob, Bank, Wiggle, Offset)
 --   Fountain  los chorros de la fuente de la plaza: suben y bajan por turnos, con gotas y espuma
 --   LogoSign  el cartel de la plaza: lleva el logo animado del juego
+-- En Navidad (atributo Navidad de workspace, lo pone World) nieva por la plaza y sus zonas, menos bajo techo.
 -- Además, cada mapa tiene su luz (más dorada en la feria, más clara en el paseo...): cambia al cambiar de lobby,
 -- con la cortina del viaje delante.
 -- Con streaming las piezas llegan y se van: se apuntan al llegar (con su posición original) y se olvidan al irse.
@@ -340,6 +341,68 @@ task.spawn(function()
 			p.Color = if (i + step) % 4 == 0 then SOFT else WARM
 		end
 		task.wait(0.7)
+	end
+end)
+
+-- Nieve: una caja invisible encima y delante de la cámara suelta copos (una mancha suave, pequeña) que caen
+-- despacio con algo de brisa. Solo cerca de la plaza (en los mapas de los modos no nieva) y no bajo techo: si
+-- encima de la cabeza hay terreno (la cueva) o una pieza ancha (el salón, un cenador), se quitan los copos.
+local SNOW_RATE = 140
+local snow = Instance.new("Part")
+snow.Name = "Nieve"
+snow.Anchored, snow.CanCollide, snow.CanQuery, snow.CanTouch, snow.CastShadow = true, false, false, false, false
+snow.Transparency, snow.Size = 1, Vector3.new(180, 40, 180)
+local flakes = Instance.new("ParticleEmitter")
+flakes.Texture = "rbxasset://textures/particles/smoke_main.dds"
+flakes.Color = ColorSequence.new(Color3.new(1, 1, 1))
+flakes.LightEmission, flakes.LightInfluence = 0, 0.7
+flakes.Size = NumberSequence.new(0.35)
+flakes.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.08, 0.1), NumberSequenceKeypoint.new(0.85, 0.1), NumberSequenceKeypoint.new(1, 1),
+})
+flakes.EmissionDirection = Enum.NormalId.Bottom
+flakes.Speed = NumberRange.new(4, 7)
+flakes.SpreadAngle = Vector2.new(12, 12)
+flakes.Acceleration = Vector3.new(0.5, 0, 0.25)
+flakes.Lifetime = NumberRange.new(8, 10)
+flakes.Rotation, flakes.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-40, 40)
+flakes.Rate = 0
+flakes.Parent = snow
+snow.Parent = workspace
+
+local roofParams = RaycastParams.new()
+roofParams.FilterType = Enum.RaycastFilterType.Exclude
+local function roofed(at: Vector3): boolean
+	roofParams.FilterDescendantsInstances = if player.Character then { player.Character } else {}
+	local hit = workspace:Raycast(at, Vector3.new(0, 120, 0), roofParams)
+	if not hit then
+		return false
+	elseif hit.Instance:IsA("Terrain") then
+		return true
+	end
+	local s = (hit.Instance :: BasePart).Size
+	return math.max(s.X * s.Y, s.Y * s.Z, s.X * s.Z) >= 200 -- un techo; una sombrilla o la copa de un árbol, no
+end
+
+task.spawn(function()
+	local covered = false
+	while true do
+		local at = camera.CFrame.Position
+		local on = workspace:GetAttribute("Navidad") == true and Vector2.new(at.X, at.Z).Magnitude < NEAR
+		local under = on and roofed(camera.Focus.Position)
+		if under and not covered then
+			flakes:Clear()
+		end
+		covered = under
+		flakes.Rate = if on and not under then SNOW_RATE else 0
+		task.wait(0.3)
+	end
+end)
+RunService.Heartbeat:Connect(function()
+	if flakes.Rate > 0 then
+		local cf = camera.CFrame
+		local ahead = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+		snow.CFrame = CFrame.new(cf.Position + Vector3.new(0, 25, 0) + (if ahead.Magnitude > 0.01 then ahead.Unit * 40 else Vector3.zero))
 	end
 end)
 

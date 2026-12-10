@@ -252,6 +252,7 @@ end
 
 -- Izquierda, arriba: el panel de la bola
 local gamePanel = panel(M, LEFT_TOP, SIDE, GAME_H)
+gamePanel.Name = "PanelBola" -- los nombres de este archivo los usa el tutorial (Tutorial.client.luau) para señalar
 local headLabel = small(if compact then "BOLA" else "BOLA ACTUAL", PAD_SIDE, L.head, INNER, gamePanel)
 local ballCount = Ui.label({
 	Text = "", FontFace = F.number, TextSize = if compact then 12 else 14, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right,
@@ -283,6 +284,7 @@ if L.recentLabel then
 	small("ANTERIORES", PAD_SIDE, L.recentLabel, INNER, gamePanel)
 end
 local tray = Ui.new("Frame", {
+	Name = "Anteriores",
 	Position = UDim2.fromOffset(PAD_SIDE, L.tray), Size = UDim2.fromOffset(INNER, L.trayH), BackgroundColor3 = SOCKET, BackgroundTransparency = 0.25,
 	BorderSizePixel = 0, Parent = gamePanel,
 }, {
@@ -299,6 +301,21 @@ local recent = {}
 for k = 1, 5 do
 	recent[k] = newBall(RS, tray, { Position = slotAt(k), Visible = false })
 end
+-- el tablero con todas las bolas que salieron (Board.client.luau): se abre tocando la bandeja o VER TODAS
+local trayButton = Ui.new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = tray })
+trayButton.Activated:Connect(function()
+	Audio.play("click")
+	Ui.open("Board")
+end)
+if L.recentLabel then
+	local seeAll = Ui.button({
+		Text = "VER TODAS", TextSize = 14, TextColor3 = C.cyan, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(PAD_SIDE + INNER, L.recentLabel - 4), Size = UDim2.fromOffset(110, 26), Parent = gamePanel,
+	})
+	seeAll.Activated:Connect(function()
+		Ui.open("Board")
+	end)
+end
 -- Cantar: un botón con grosor (su base asoma por debajo); cuando se puede, un halo suave late detrás y un destello
 -- lo cruza
 local claimGlow = Ui.new("Frame", {
@@ -309,7 +326,7 @@ local claimBase = Ui.new("Frame", {
 	Position = UDim2.fromOffset(PAD_SIDE, L.claim + L.depth), Size = UDim2.fromOffset(INNER, L.claimH), BackgroundColor3 = SOCKET, BorderSizePixel = 0, Parent = gamePanel,
 }, { Ui.corner(16) })
 local claimBtn = Ui.button({
-	Text = "", TextSize = L.claimSize, BackgroundColor3 = C.panel, ZIndex = 2,
+	Name = "Cantar", Text = "", TextSize = L.claimSize, BackgroundColor3 = C.panel, ZIndex = 2,
 	Position = UDim2.fromOffset(PAD_SIDE, L.claim), Size = UDim2.fromOffset(INNER, L.claimH), Parent = gamePanel,
 }, { Ui.corner(16), Ui.stroke(WHITE, 1.5, 0.85) })
 local claimShine = Ui.shine(claimBtn, 1.6)
@@ -349,6 +366,7 @@ Ui.label({ Text = "OCULTAR", TextSize = L.text, TextColor3 = C.sub, AutomaticSiz
 
 -- Arriba: franja con las 3 etapas (en móvil, con el lobby delante: no hay título)
 local strip = panel(CARDS_X, STRIP_Y, CARDS_W, STRIP_H, nil, 14)
+strip.Name = "Etapas"
 local TAG_W = if compact then 118 else 0
 local stripTag, stripSub = nil, nil
 if compact then
@@ -393,7 +411,7 @@ for s = 1, 3 do
 end
 
 -- Centro: cartones
-local cardsArea = Ui.new("Frame", { Position = UDim2.fromOffset(CARDS_X, TOP), Size = UDim2.fromOffset(CARDS_W, CARDS_H), BackgroundTransparency = 1, Parent = main })
+local cardsArea = Ui.new("Frame", { Name = "Cartones", Position = UDim2.fromOffset(CARDS_X, TOP), Size = UDim2.fromOffset(CARDS_W, CARDS_H), BackgroundTransparency = 1, Parent = main })
 
 -- Panel de espera / ganadores, sobre los cartones. Las filas se apilan en stackOverlay (las ocultas no ocupan).
 local OW = math.min(if compact then 520 else 600, CARDS_W - 40)
@@ -604,6 +622,7 @@ local function paintCell(i: number, idx: number)
 	end
 	c.stroke.Transparency = if joker then 0 elseif completes then 0.15 else 1
 	c.stamp.Visible = marked
+	c.button:SetAttribute("Marked", marked)
 	c.text.TextColor3 = if marked then Looks.markText(dauber, theme.ink) else theme.ink
 	-- marcada, la casilla se hunde (la cara baja hasta tapar su grosor)
 	c.face.Position = UDim2.fromOffset(0, if marked then DEPTH else 0)
@@ -663,6 +682,7 @@ local function refreshClaim()
 		Ui.pop(claimBtn, 0, 0.8)
 	end
 	claimReady = ready
+	claimBtn:SetAttribute("Ready", ready)
 	claimShine.Visible = ready
 	claimBtn.BackgroundColor3 = if ready then C.lime else C.panel
 	claimBase.BackgroundColor3 = if ready then Color3.fromHex("#5C8A17") else SOCKET
@@ -929,9 +949,10 @@ local function buildCards()
 			-- (las vacías del Británico, planas y apagadas)
 			local blank = value == 0 and not free
 			local button = Ui.button({
-				LayoutOrder = idx, Text = "", AutoButtonColor = false, BackgroundColor3 = base:Lerp(theme.panel, 0.45),
+				Name = "Casilla", LayoutOrder = idx, Text = "", AutoButtonColor = false, BackgroundColor3 = base:Lerp(theme.panel, 0.45),
 				BackgroundTransparency = if blank then 1 else 0, Parent = grid,
 			}, { Ui.corner(cellRadius) })
+			button:SetAttribute("Value", value)
 			local face = Ui.new("Frame", {
 				Position = UDim2.fromOffset(0, if blank then DEPTH else 0), Size = UDim2.new(1, 0, 1, -DEPTH), BackgroundColor3 = base,
 				BackgroundTransparency = if blank then 0.6 else 0, BorderSizePixel = 0, Parent = button,
@@ -1233,16 +1254,8 @@ local function sync(changed: string?)
 	end
 	local newStage = folder:GetAttribute("Stage") or 1
 	local newWinners = decodeWinners()
-	if mode and changed == "Winners" then
-		for s = 1, 3 do
-			for _, name in newWinners[s] or {} do
-				-- lo tuyo ya lo celebra Remotes.Celebrate
-				if name ~= player.DisplayName and not table.find(winners[s] or {}, name) then
-					Ui.toast(name .. " cantó " .. Bingo.stageName(mode, s, figures[s]), C.gold)
-				end
-			end
-		end
-	elseif mode and changed == "Stage" and newStage > stage and phase == "playing" then
+	-- quién cantó lo anuncia Winners.client.luau, con su avatar y las reacciones
+	if mode and changed == "Stage" and newStage > stage and phase == "playing" then
 		showBanner("ETAPA " .. newStage, Bingo.stageName(mode, newStage, figures[newStage]), C.lime)
 		Audio.play("open")
 	end

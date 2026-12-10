@@ -1,5 +1,6 @@
 -- Ventana LOBBIES (botón dorado del HUD y de la barra lateral): todos los lobbies con lo que pasa en cada uno
--- ahora mismo (partida, cuenta atrás, jugadores) y un botón para ir, con la cortina del viaje delante.
+-- ahora mismo (partida, cuenta atrás, jugadores y cuántos son amigos tuyos) y un botón para ir, con la cortina del
+-- viaje delante. Arriba, INVITAR abre la ventana de Roblox para invitar amigos.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,6 +19,24 @@ local gui, body = Ui.window("Lobbies", "LOBBIES", 760, 560, "globe", C.gold)
 local BW, BH = body.Size.X.Offset, body.Size.Y.Offset
 local PAD, GAP = 18, if compact then 8 else 10
 local ROW_H = math.floor((BH - 4 - PAD - GAP * (#Bingo.LOBBIES - 1)) / #Bingo.LOBBIES)
+
+-- INVITAR en la cabecera, a la izquierda de la ×
+local inviteBtn = Ui.button({
+	Text = "", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BW - 72, -64), Size = UDim2.fromOffset(if compact then 132 else 150, 44), Parent = body,
+})
+Ui.surface(inviteBtn, C.magenta, Color3.fromHex("#2C3C90"), Color3.fromHex("#151D50"), 12)
+local inviteRow = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = inviteBtn }, {
+	Ui.new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
+	}),
+})
+Ui.icon("invite", 20, C.magenta, { LayoutOrder = 1, Parent = inviteRow })
+Ui.label({ Text = "INVITAR", TextSize = if compact then 16 else 18, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = inviteRow })
+inviteBtn.Activated:Connect(function()
+	Audio.play("click")
+	Ui.invite()
+end)
 
 local rows: { () -> () } = {}
 local busy = false
@@ -75,7 +94,10 @@ for i, info in Bingo.LOBBIES do
 			status.Text, status.TextColor3 = "ESPERANDO JUGADORES", C.sub
 		end
 		local n = folder:GetAttribute("Players") or 0
-		people.Text = if n == 0 then "Nadie todavía" elseif n == 1 then "1 jugador" else n .. " jugadores"
+		local friends = Ui.friendsIn(info.key)
+		people.Text = (if n == 0 then "Nadie todavía" elseif n == 1 then "1 jugador" else n .. " jugadores")
+			.. (if friends == 1 then "  ·  1 amigo" elseif friends > 1 then "  ·  " .. friends .. " amigos" else "")
+		people.TextColor3 = if friends > 0 then C.lime else C.sub
 		local here = player:GetAttribute("Lobby") == info.key
 		go.Text = if here then "VOLVER" else "IR  ▶"
 		stroke.Transparency = if here then 0.1 else 0.6

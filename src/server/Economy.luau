@@ -5,10 +5,12 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
 local RunService = game:GetService("RunService")
+local BadgeService = game:GetService("BadgeService")
 
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
 local Profiles = require(script.Parent.Profiles)
+local Analytics = require(script.Parent.Analytics)
 local Remotes = ReplicatedStorage.Remotes
 
 local Economy = {}
@@ -72,12 +74,16 @@ local function refresh(player: Player, d)
 	if d.week.id ~= Catalog.week() then
 		d.week = { id = Catalog.week(), coins = 0 }
 	end
+	if d.goldWeek ~= Catalog.week() then -- las bolas doradas cambiaron de sitio: se pueden buscar otra vez
+		d.goldWeek = Catalog.week()
+		d.found = {}
+	end
 end
 
 -- Autocomprobación en Studio: las misiones de un día salen completas y sin repetir tipo.
 if RunService:IsStudio() then
 	for _ = 1, 50 do
-		local d = { missions = { day = -1, list = {} }, week = { id = -1, coins = 0 } }
+		local d = { missions = { day = -1, list = {} }, week = { id = -1, coins = 0 }, goldWeek = -1, found = {} }
 		refresh(nil :: any, d)
 		local seen = {}
 		for _, m in d.missions.list do
@@ -109,9 +115,32 @@ function Economy.event(player: Player, event: string, amount: number?)
 	end
 end
 
+-- Da una insignia de Catalog.BADGES una sola vez (queda apuntada en el perfil). Las que aún no tienen id no se dan.
+function Economy.badge(player: Player, key: string)
+	local badge = Catalog.BADGES[key]
+	local d = Profiles.get(player)
+	if not badge or badge.id == 0 or not d or d.badges[key] then
+		return
+	end
+	d.badges[key] = true -- ya, para no pedirla dos veces mientras Roblox contesta
+	task.spawn(function()
+		local ok, err = pcall(BadgeService.AwardBadgeAsync, BadgeService, player.UserId, badge.id)
+		if ok then
+			Profiles.update(player, function() end) -- que el cliente vea la insignia en su perfil
+		else
+			warn("Insignias: no se pudo dar «" .. badge.name .. "» a " .. player.Name .. ": " .. tostring(err))
+			local data = Profiles.get(player)
+			if data then
+				data.badges[key] = nil -- se reintenta la próxima vez que la gane
+			end
+		end
+	end)
+end
+
 -- Monedas y XP por jugar (con el VIP y Monedas x2). Devuelve monedas dadas, XP y si subió de nivel.
-function Economy.reward(player: Player, coins: number, xp: number): (number, number, boolean)
-	local given, levelUp = 0, false
+-- sku = de dónde salen, para la analítica (Etapa1, Partida…).
+function Economy.reward(player: Player, coins: number, xp: number, sku: string): (number, number, boolean)
+	local given, levelUp, bonus, balance, level = 0, false, 0, 0, 0
 	Profiles.update(player, function(d)
 		refresh(player, d)
 		local mult = 1 + (if Economy.hasPass(player, "vip") then Catalog.VIP_BONUS else 0)
@@ -126,9 +155,17 @@ function Economy.reward(player: Player, coins: number, xp: number): (number, num
 			d.xp -= Catalog.xpToNext(d.level)
 			d.level += 1
 			d.coins += Catalog.LEVEL_COINS
+			bonus += Catalog.LEVEL_COINS
 			levelUp = true
 		end
+		balance, level = d.coins, d.level
 	end)
+	local gameplay = Enum.AnalyticsEconomyTransactionType.Gameplay
+	Analytics.economy(player, true, "Monedas", given, balance - bonus, gameplay, sku)
+	Analytics.economy(player, true, "Monedas", bonus, balance, gameplay, "SubirNivel")
+	if level >= 10 then
+		Economy.badge(player, "level10")
+	end
 	if given > 0 then
 		Economy.event(player, "coins", given)
 	end
@@ -136,51 +173,79 @@ function Economy.reward(player: Player, coins: number, xp: number): (number, num
 end
 
 function Economy.stageWon(player: Player, stage: number, final: boolean): (number, number, boolean)
-	local coins, xp, up = Economy.reward(player, Catalog.STAGE_COINS[stage] or 0, Catalog.STAGE_XP[stage] or 0)
+	local coins, xp, up = Economy.reward(player, Catalog.STAGE_COINS[stage] or 0, Catalog.STAGE_XP[stage] or 0, "Etapa" .. stage)
+	local first = false
 	Profiles.update(player, function(d)
 		d.stats.stages += 1
 		d.stats.wins += if final then 1 else 0
+		first = d.stats.stages == 1
 	end)
+	if first then
+		Analytics.onboarding(player, 5)
+	end
+	Economy.badge(player, "stage")
 	Economy.event(player, "stage")
 	if final then
+		Economy.badge(player, "bingo")
 		Economy.event(player, "win")
 	end
 	return coins, xp, up
 end
 
 function Economy.gamePlayed(player: Player, modeKey: string): (number, number, boolean)
-	local coins, xp, up = Economy.reward(player, Catalog.PLAY_COINS, Catalog.PLAY_XP)
+	local coins, xp, up = Economy.reward(player, Catalog.PLAY_COINS, Catalog.PLAY_XP, "Partida")
+	local games, all = 0, false
 	Profiles.update(player, function(d)
 		d.stats.games += 1
+		d.stats.modes[modeKey] = (d.stats.modes[modeKey] or 0) + 1
+		games, all = d.stats.games, true
+		for _, key in Bingo.ORDER do
+			all = all and (d.stats.modes[key] or 0) > 0
+		end
 	end)
+	if games == 1 or games == 2 then
+		Analytics.onboarding(player, if games == 1 then 4 else 6)
+	end
+	if all then
+		Economy.badge(player, "modes")
+	end
 	Economy.event(player, "play")
 	Economy.event(player, "play:" .. modeKey)
 	return coins, xp, up
 end
 
 function Economy.useWild(player: Player): boolean
-	local ok = false
+	local ok, left = false, 0
 	Profiles.update(player, function(d)
 		if d.wild > 0 then
 			d.wild -= 1
-			ok = true
+			ok, left = true, d.wild
 		end
 	end)
+	if ok then
+		Analytics.economy(player, false, "Comodines", 1, left, Enum.AnalyticsEconomyTransactionType.Gameplay, "Comodin")
+	end
 	return ok
 end
 
 function Economy.claimDaily(player: Player): (boolean, string?)
-	local today, given = Catalog.day(), nil
-	Profiles.update(player, function(d)
-		if d.daily.day == today then
+	local today, given, d = Catalog.day(), nil, nil
+	Profiles.update(player, function(data)
+		if data.daily.day == today then
 			return
 		end
-		local streak = if d.daily.day == today - 1 then d.daily.streak % #Catalog.DAILY + 1 else 1
-		d.daily = { day = today, streak = streak }
+		local streak = if data.daily.day == today - 1 then data.daily.streak % #Catalog.DAILY + 1 else 1
+		data.daily = { day = today, streak = streak }
 		given = Catalog.DAILY[streak]
-		d.coins += given.coins or 0
-		d.gems += given.gems or 0
+		data.coins += given.coins or 0
+		data.gems += given.gems or 0
+		d = data
 	end)
+	if given and d then
+		local timed, sku = Enum.AnalyticsEconomyTransactionType.TimedReward, "Dia" .. d.daily.streak
+		Analytics.economy(player, true, "Monedas", given.coins or 0, d.coins, timed, sku)
+		Analytics.economy(player, true, "Gemas", given.gems or 0, d.gems, timed, sku)
+	end
 	return given ~= nil, if given then nil else "Ya la reclamaste hoy"
 end
 
@@ -193,6 +258,7 @@ function Economy.claimMission(player: Player, index: number): (boolean, string?)
 			m.claimed = true
 			d.gems += def.gems
 			ok = true
+			Analytics.economy(player, true, "Gemas", def.gems, d.gems, Enum.AnalyticsEconomyTransactionType.Gameplay, def.id)
 		end
 	end)
 	return ok, if ok then nil else "Esa misión no está lista"
@@ -221,6 +287,9 @@ function Economy.buy(player: Player, id: string): (boolean, string?)
 			d.owned[id] = true
 			d.equipped[item.kind] = id
 			ok = true
+			local shop = Enum.AnalyticsEconomyTransactionType.Shop
+			Analytics.economy(player, false, "Monedas", item.coins or 0, d.coins, shop, id)
+			Analytics.economy(player, false, "Gemas", item.gems or 0, d.gems, shop, id)
 		end
 	end)
 	return ok, message
@@ -253,6 +322,9 @@ function Economy.saveSettings(player: Player, s: any)
 		end
 		if typeof(s.calm) == "boolean" then
 			d.settings.calm = s.calm
+		end
+		if typeof(s.voice) == "boolean" then
+			d.settings.voice = s.voice
 		end
 	end)
 end
@@ -312,6 +384,7 @@ local function grantProduct(player: Player, key: string)
 			d.boost += Catalog.BOOST_SECONDS
 		elseif key == "wild3" then
 			d.wild += 3
+			Analytics.economy(player, true, "Comodines", 3, d.wild, Enum.AnalyticsEconomyTransactionType.IAP, key)
 		elseif product.item then
 			local item = Catalog.itemById[product.item]
 			d.owned[item.id] = true
@@ -428,6 +501,19 @@ local function onLoaded(player: Player)
 	Profiles.update(player, function(d)
 		refresh(player, d)
 	end)
+	-- insignias de lo que ya se había logrado antes de que existieran
+	local d = Profiles.get(player)
+	if d then
+		if d.stats.stages > 0 then
+			Economy.badge(player, "stage")
+		end
+		if d.stats.wins > 0 then
+			Economy.badge(player, "bingo")
+		end
+		if d.level >= 10 then
+			Economy.badge(player, "level10")
+		end
+	end
 end
 Profiles.Loaded:Connect(onLoaded)
 for _, player in Players:GetPlayers() do
@@ -502,10 +588,21 @@ Remotes.SimulatePurchase.OnServerInvoke = function(player, kind, key)
 	return Economy.simulate(player, kind, key)
 end
 Remotes.SaveSettings.OnServerEvent:Connect(Economy.saveSettings)
-Remotes.TutorialDone.OnServerEvent:Connect(function(player)
+-- reason = "done" (lo terminó) o "skip" (lo saltó); step = hasta qué paso llegó. Solo cuenta la primera vez.
+Remotes.TutorialDone.OnServerEvent:Connect(function(player, reason, step)
+	local first = false
 	Profiles.update(player, function(d)
+		first = not d.tutorial
 		d.tutorial = true
 	end)
+	if first then
+		local done = reason == "done"
+		if done then
+			Analytics.onboarding(player, 3)
+		end
+		local reached = if typeof(step) == "number" and step == step then math.clamp(math.floor(step), 0, 20) else 0
+		Analytics.custom(player, "Tutorial", { if done then "Completado" else "Saltado", reached })
+	end
 end)
 
 return Economy
