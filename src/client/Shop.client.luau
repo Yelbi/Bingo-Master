@@ -112,11 +112,25 @@ local function itemCard(item, order: number, p)
 			}, { Ui.corner(8) })
 		end
 	end
-	Ui.label({ Text = item.name, TextSize = 21, Position = UDim2.fromOffset(10, 130), Size = UDim2.fromOffset(180, 28), Parent = card })
 	local owned = (p.owned and p.owned[item.id]) or item.free or (item.vip and Ui.hasPass(p, "vip"))
+	Ui.label({ Text = item.name, TextSize = 21, Position = UDim2.fromOffset(10, if item.event and not owned then 124 else 130), Size = UDim2.fromOffset(180, 28), Parent = card })
+	if item.new and not owned then
+		Ui.label({
+			Text = "NUEVO", TextSize = 13, TextColor3 = C.ink, BackgroundTransparency = 0, BackgroundColor3 = C.magenta,
+			Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(62, 22), ZIndex = 3, Parent = card,
+		}, { Ui.round() })
+	end
 	local equipped = p.equipped and p.equipped[item.kind] == item.id
 	local button
-	if equipped then
+	if item.event and not owned then -- de un evento: se gana jugando (Economy.gamePlayed), aquí solo se ve cuánto falta
+		local year = Catalog.christmasYear()
+		local games = if p.xmas and p.xmas.year == year then p.xmas.games or 0 else 0
+		Ui.label({
+			Text = "Juega " .. Catalog.XMAS_GAMES .. " partidas en Navidad", FontFace = F.bodyBold, TextSize = 13, TextColor3 = C.sub,
+			Position = UDim2.fromOffset(10, 150), Size = UDim2.fromOffset(180, 16), Parent = card,
+		})
+		button = priceButton(card, 12, 170, 176, math.min(games, Catalog.XMAS_GAMES) .. " / " .. Catalog.XMAS_GAMES, C.panelDark, nil, false)
+	elseif equipped then
 		button = priceButton(card, 12, 170, 176, "EN USO", C.panelDark, nil, false)
 	elseif owned then
 		button = priceButton(card, 12, 170, 176, "USAR", C.cyan)
@@ -130,7 +144,7 @@ local function itemCard(item, order: number, p)
 		button = priceButton(card, 12, 170, 176, "R$ " .. Catalog.PRODUCTS[item.robux].robux, ROBUX)
 	end
 	button.Activated:Connect(function()
-		if equipped then
+		if equipped or (item.event and not owned) then
 			return
 		elseif owned then
 			Audio.play("click")
@@ -222,6 +236,22 @@ local function vipCard(p)
 			buyRobux("pass", "vip")
 		end
 	end)
+	-- al lado, el servidor privado (no es del VIP: lo vende Roblox, cada mes)
+	Ui.label({
+		Text = "¿Jugar solo con tus amigos?", FontFace = F.bodyBold, TextSize = 15, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(334, 222), Size = UDim2.fromOffset(250, 20), Parent = card,
+	})
+	local private = Ui.button({
+		Text = "SERVIDOR PRIVADO · R$ " .. Catalog.PRIVATE_SERVER_ROBUX .. "/MES", TextScaled = true, BackgroundColor3 = C.cyan,
+		Position = UDim2.fromOffset(334, 246), Size = UDim2.fromOffset(250, 44), Parent = card,
+	}, {
+		Ui.corner(10), Ui.new("UITextSizeConstraint", { MaxTextSize = 17 }),
+		Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 11), PaddingBottom = UDim.new(0, 11) }),
+	})
+	private.Activated:Connect(function()
+		Audio.play("click")
+		Ui.privateServer()
+	end)
 end
 
 function render()
@@ -241,8 +271,9 @@ function render()
 	end
 	if tab == "dauber" or tab == "card" then
 		grid.CellSize = UDim2.fromOffset(200, 228)
+		local event = Catalog.christmas() -- lo de un evento solo sale mientras dura (o si ya es tuyo)
 		for i, item in Catalog.ITEMS do
-			if item.kind == tab then
+			if item.kind == tab and (not item.event or event or (p.owned and p.owned[item.id])) then
 				itemCard(item, i, p)
 			end
 		end

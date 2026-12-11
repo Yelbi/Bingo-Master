@@ -4,6 +4,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
+local Bingo = require(ReplicatedStorage.Shared.Bingo)
 local Ui = require(script.Parent.Ui)
 
 local Looks = {}
@@ -56,22 +57,25 @@ function Looks.card(profile: any?)
 	local panel = Color3.fromHex(item.panel)
 	return {
 		panel = panel, cell = cell, ink = Color3.fromHex(item.ink), blank = cell:Lerp(panel, 0.14),
-		fx = item.fx, -- "diamond": cristal con destellos
+		fx = item.fx, -- "diamond": cristal con destellos; "xmas": borde dorado y un pino
 	}
 end
 
 -- Viste el fondo de un cartón: degradado del color del tema (más claro arriba), borde de `accent` que se apaga
 -- hacia abajo y un brillo fino arriba. El Diamante es de cristal: degradado turquesa, borde helado, un destello
--- que lo cruza despacio y un rombo en la esquina.
+-- que lo cruza despacio y un rombo en la esquina. El de Navidad lleva borde dorado y un pino en la esquina.
+local GOLD = Color3.fromHex("#FFC53D")
 function Looks.dressCard(frame: GuiObject, theme, accent: Color3, radius: number)
-	local diamond = theme.fx == "diamond"
+	local diamond, xmas = theme.fx == "diamond", theme.fx == "xmas"
 	local top = if diamond then Color3.fromHex("#2A8FA8") else theme.panel:Lerp(WHITE, 0.1)
 	local bottom = if diamond then Color3.fromHex("#06222E") else theme.panel:Lerp(BLACK, 0.3)
-	Ui.surface(frame, if diamond then Color3.fromHex("#B8F6FF") else accent, top, bottom, radius)
+	Ui.surface(frame, if diamond then Color3.fromHex("#B8F6FF") elseif xmas then GOLD else accent, top, bottom, radius)
 	if diamond then
 		Ui.shine(frame, 4.5, 0.78)
 		-- una gema engastada en la esquina
 		Ui.gem(18, { Position = UDim2.new(1, -11, 0, -7), Parent = frame }).ZIndex = 4
+	elseif xmas then
+		Ui.image(Bingo.ICONS[7], 1, { Position = UDim2.new(1, -4, 0, 2), Size = UDim2.fromOffset(30, 30), ZIndex = 4, Parent = frame }) -- El Pino
 	end
 end
 

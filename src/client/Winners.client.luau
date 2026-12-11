@@ -50,7 +50,7 @@ local card = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), Parent = banner })
 Ui.surface(card, C.gold, Color3.fromHex("#22307A"), C.night, 18)
 local faces = Ui.new("Frame", { Position = UDim2.fromOffset(12, (BH - AV) / 2), Size = UDim2.fromOffset(AV * 2, AV), BackgroundTransparency = 1, Parent = card })
 local who = Ui.label({
-	Text = "", TextSize = if compact then 22 else 28, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+	Text = "", AutoLocalize = false, TextSize = if compact then 22 else 28, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 	Position = UDim2.fromOffset(0, if compact then 8 else 12), Size = UDim2.fromOffset(10, if compact then 28 else 34), Parent = card,
 })
 local what = Ui.label({
@@ -181,7 +181,7 @@ for k, reaction in Bingo.REACTIONS do
 	local button = Ui.button({ Text = "", LayoutOrder = k, BackgroundColor3 = C.cell, Size = UDim2.fromOffset(RB, RB), Parent = row }, {
 		Ui.round(), Ui.stroke(C.gold, 2, 0.3),
 	})
-	Ui.image(Bingo.ICONS[reaction.icon], 0.78, { Parent = button })
+	Ui.image(reaction.image, 0.78, { Parent = button })
 	button.Activated:Connect(function()
 		if os.clock() - lastSent < 1 then
 			return -- el servidor tampoco deja más de una por segundo
@@ -328,6 +328,7 @@ local function showWinner(k: number)
 	local mine = w.id == player.UserId
 	face.Image = headshot(w.id)
 	winnerName.Text = if mine then "Tú" else tostring(w.name)
+	winnerName.AutoLocalize = mine -- los nombres no se traducen
 	said.Text = (if mine then "cantaste " else "cantó ") .. current.call
 	heading.Text = "ETAPA " .. tostring(current.stage) .. "  ·  " .. Ui.upper(current.stageName)
 	counter.Text = if n > 1 then k .. " DE " .. n else ""
@@ -431,9 +432,9 @@ Remotes.React.OnClientEvent:Connect(function(info)
 	local bubble = Ui.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromOffset(size, size), BackgroundColor3 = C.cell, Parent = holder,
 	}, { Ui.round(), Ui.stroke(C.gold, 2, 0.3) })
-	Ui.image(Bingo.ICONS[reaction.icon], 0.8, { Parent = bubble })
+	Ui.image(reaction.image, 0.8, { Parent = bubble })
 	Ui.label({
-		Text = if info.userId == player.UserId then "Tú" else tostring(info.name or ""), FontFace = F.bodyBold, TextSize = 14, TextColor3 = C.text,
+		Text = if info.userId == player.UserId then "Tú" else tostring(info.name or ""), AutoLocalize = info.userId == player.UserId, FontFace = F.bodyBold, TextSize = 14, TextColor3 = C.text,
 		TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(0, size + 2), Size = UDim2.new(1, 0, 0, 18), Parent = holder,
 	}, { Ui.new("UIStroke", { Color = C.night, Thickness = 1.5, Transparency = 0.3 }) })
 	Ui.pop(bubble, 0, 0.4)

@@ -163,4 +163,19 @@ assert(#Bingo.MODES.americano.lines == 12 and #Bingo.MODES.loteria.lines == 10, 
 assert(#Bingo.MODES.britanico.lines == 3, "líneas 3×9")
 assert(#Bingo.LOBBIES == #Bingo.ORDER + 1, "un lobby por modo más el principal")
 assert(Bingo.TURBO_INTERVAL < Bingo.INTERVAL and Bingo.INTERVAL >= 7, "bolas cada 7 s como mínimo; el turbo, más rápido")
+-- Las figuras de Navidad solo salen en Navidad, y entonces también pueden salir.
+for _, key in Bingo.ORDER do
+	local mode = Bingo.MODES[key]
+	local seenXmas = false
+	for _ = 1, 200 do
+		for s, f in Bingo.pickFigures(mode, false) do
+			local st = mode.stages[s]
+			assert(f == 0 or not st.pool[f].xmas, key .. ": figura de Navidad fuera de Navidad")
+		end
+		for s, f in Bingo.pickFigures(mode, true) do
+			seenXmas = seenXmas or (f > 0 and mode.stages[s].pool[f].xmas == true)
+		end
+	end
+	assert(seenXmas or key == "britanico", key .. ": en Navidad sale el árbol")
+end
 print("✔ Reglas del bingo: OK")

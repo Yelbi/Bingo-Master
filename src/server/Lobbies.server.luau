@@ -24,6 +24,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
+local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local World = require(script.Parent.World)
 local Economy = require(script.Parent.Economy)
 local Analytics = require(script.Parent.Analytics)
@@ -32,7 +33,7 @@ local Remotes = ReplicatedStorage.Remotes
 local FIRST_WAIT = 15 -- s hasta la primera partida cuando alguien entra a un lobby vacío
 local BETWEEN_GAMES = 30 -- s entre partidas, mientras se muestran los ganadores
 local GRACE_TICKS = 5 -- turnos extra para cantar después de la última bola
-local TIE_WINDOW = 3 -- s tras el primer canto de una etapa en los que otros aún la pueden cantar (empate)
+local TIE_WINDOW = 5 -- s tras el primer canto de una etapa en los que otros aún la pueden cantar (empate)
 local SHOW_SECONDS = 6 -- s que se enseña a quien ganó la etapa…
 local SHOW_EXTRA = 3 -- …más estos por cada ganador más…
 local SHOW_MAX = 12 -- …hasta este máximo
@@ -202,7 +203,7 @@ local function playGame(lobby)
 	local mode = Bingo.MODES[key]
 	local g = {
 		id = gameCount, mode = mode, cards = {}, called = {}, list = {},
-		stage = 1, figures = Bingo.pickFigures(mode), winners = { {}, {}, {} },
+		stage = 1, figures = Bingo.pickFigures(mode, Catalog.christmas()), winners = { {}, {}, {} },
 		closeAt = nil :: number?, -- hora a la que se cierra la etapa que alguien ya cantó (ver Claim)
 		showing = false, -- se está enseñando a quien ganó la etapa
 		wild = {}, -- [UserId] = { card, n }: el comodín de cada jugador en esta partida

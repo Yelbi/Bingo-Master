@@ -1,7 +1,9 @@
--- HUD de partida: a la izquierda la bola, las últimas, el botón para cantar y los menús; arriba, una franja con
--- las 3 etapas y sus ganadores; en el centro, hasta 6 cartones.
+-- HUD de partida: a la izquierda, una columna con el lobby, la bola, las 3 etapas y los botones; a la derecha,
+-- hasta 6 cartones, lo más grandes que quepan.
+-- Jugando solo hay tres botones (cantar, comodín y OCULTAR); entre partidas, en su sitio, los menús.
 -- Las marcas son locales; al cantar se mandan al servidor, que es quien decide.
--- Se puede ocultar para ver el mundo (atributo Expanded del ScreenGui); se abre solo al empezar otra partida.
+-- Se puede ocultar para ver el mundo (atributo Expanded del ScreenGui); se abre solo al empezar otra partida y al
+-- sentarse.
 -- Mientras se enseña a quien ganó una etapa (atributo Showcase del lobby) se aparta del todo: la cámara va a los
 -- ganadores (Winners.client.luau).
 -- Entre partidas, el panel de espera deja elegir cuántos cartones jugar (gratis, de 1 a 6) y, en los lobbies
@@ -40,36 +42,40 @@ local function fade(): NumberSequence -- línea que se apaga en los extremos
 end
 
 -- Medidas: 1280×720 (ordenador y tablet) o 520 de alto (móvil apaisado, Ui.compact).
--- A la izquierda, dos paneles: el de la bola (la actual con su cuenta atrás, las anteriores, el botón para cantar
--- y el comodín) y debajo el de los menús. Empiezan más abajo para no quedar debajo de los botones de Roblox; en
--- ordenador el título va arriba y la barra de monedas a la derecha; en móvil esa barra se esconde y la franja de
--- etapas sube del todo. El resto es para los cartones.
+-- A la izquierda, una columna de tres paneles: el de la bola (el lobby, la bola con su cuenta atrás y las
+-- anteriores), el de las etapas y el de los botones. Empieza más abajo para no quedar debajo de los botones de
+-- Roblox. Los cartones ocupan todo lo demás, de arriba abajo (la barra de monedas se esconde mientras se ven).
 local compact = Ui.compact
-local M = if compact then 12 else 24
-local SIDE = if compact then 176 else 236
-local PAD_SIDE = if compact then 10 else 16
+local M = if compact then 10 else 16
+local SIDE = if compact then 168 else 224
+local PAD_SIDE = if compact then 9 else 14
 local INNER = SIDE - 2 * PAD_SIDE
 local LEFT_TOP = if compact then 60 else 64
-local BOTTOM = Ui.H - (if compact then 12 else 16)
-local CARDS_X = M + SIDE + (if compact then 10 else 16)
+local BOTTOM = Ui.H - (if compact then 10 else 14)
+local CARDS_X = M + SIDE + (if compact then 8 else 12)
 local CARDS_W = Ui.W - CARDS_X - M
-local STRIP_Y, STRIP_H = if compact then 10 else 64, if compact then 38 else 42
-local TOP = STRIP_Y + STRIP_H + (if compact then 8 else 10)
+local TOP = if compact then 10 else 14 -- los cartones suben hasta arriba (placeCards los aparta de los botones de Roblox)
 local CARDS_H = BOTTOM - TOP
--- y de cada pieza dentro del panel de la bola (ballY = centro de la bola) y medidas del de menús
+local SEP = if compact then 6 else 10 -- entre los paneles de la columna
+-- y de cada pieza dentro del panel de la bola (ballY = centro de la bola); filas de etapas y botones
 local L = if compact
 	then {
-		head = 7, socket = 126, ring = 118, ringT = 5, ball = 96, ballY = 87, name = 152, nameH = 18, nameSize = 15,
-		tray = 174, trayH = 36, recentSize = 26, claim = 220, claimH = 54, depth = 4, claimSize = 26, wild = 282, wildH = 30, wildSize = 14,
-		menuGap = 8, menuPad = 6, row = 30, rowGap = 6, text = 13,
+		lobby = 5, lobbyH = 16, lobbySize = 14, sub = 20, subH = 13, subSize = 11,
+		socket = 96, ring = 90, ringT = 5, ball = 72, ballY = 84, name = 134, nameH = 16, nameSize = 13,
+		tray = 152, trayH = 28, recentSize = 22, gameH = 186,
+		stagePad = 5, stageRow = 28, stageGap = 3, dot = 18, stageName = 13, stageStatus = 11,
+		actPad = 7, claimH = 48, depth = 4, claimSize = 24, wildH = 32, wildSize = 13, hideH = 30, gap = 6, row = 38, text = 13,
 	}
 	else {
-		head = 12, socket = 184, ring = 174, ringT = 6, ball = 144, ballY = 128, name = 226, nameH = 26, nameSize = 21,
-		recentLabel = 258, tray = 276, trayH = 46, recentSize = 36, claim = 338, claimH = 74, depth = 5, claimSize = 34, wild = 426, wildH = 40, wildSize = 17,
-		menuGap = 10, menuPad = 10, row = 38, rowGap = 8, text = 15,
+		lobby = 9, lobbyH = 20, lobbySize = 17, sub = 29, subH = 16, subSize = 13,
+		socket = 146, ring = 138, ringT = 6, ball = 112, ballY = 123, name = 200, nameH = 22, nameSize = 18,
+		tray = 228, trayH = 42, recentSize = 32, gameH = 280,
+		stagePad = 8, stageRow = 36, stageGap = 4, dot = 24, stageName = 15, stageStatus = 12,
+		actPad = 10, claimH = 76, depth = 5, claimSize = 32, wildH = 44, wildSize = 16, hideH = 40, gap = 8, row = 48, text = 15,
 	}
-local MENU_H = 2 * L.menuPad + 3 * L.row + 2 * L.rowGap
-local GAME_H = BOTTOM - LEFT_TOP - L.menuGap - MENU_H
+local STAGES_H = 2 * L.stagePad + 3 * L.stageRow + 2 * L.stageGap
+local ACT_Y = LEFT_TOP + L.gameH + SEP + STAGES_H + SEP
+local ACT_H = BOTTOM - ACT_Y
 local DEPTH = if compact then 2 else 3 -- grosor de las casillas del cartón (se hunden al marcarlas)
 
 -- Estado del lobby (copiado de los atributos del servidor)
@@ -133,28 +139,6 @@ local function ballColor(n: number?): Color3
 	return Color3.fromHex(mode.color)
 end
 
-
--- Arriba (solo en ordenador): el lobby, el modo que salió en el principal y si la partida va en turbo
-local titleRow = Ui.new("Frame", {
-	Position = UDim2.fromOffset(CARDS_X, 14), Size = UDim2.fromOffset(CARDS_W - 420, 40), BackgroundTransparency = 1, Visible = not compact, Parent = main,
-}, {
-	Ui.new("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center,
-		Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder,
-	}),
-})
-local title = Ui.label({ Text = "", TextSize = 28, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), LayoutOrder = 1, Parent = titleRow }, {
-	Ui.new("UIStroke", { Color = C.night, Thickness = 2, Transparency = 0.4 }),
-})
-local function tag(order: number, color: Color3): TextLabel
-	return Ui.label({
-		Text = "", TextSize = 16, TextColor3 = C.ink, BackgroundTransparency = 0, BackgroundColor3 = color, AutomaticSize = Enum.AutomaticSize.X,
-		Size = UDim2.fromOffset(0, 26), LayoutOrder = order, Visible = false, Parent = titleRow,
-	}, { Ui.round(), Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }) })
-end
-local modeTag = tag(2, C.cyan)
-local turboTag = tag(3, C.gold)
-turboTag.Text = "TURBO"
 
 -- Bola con volumen: el color de su grupo con luz arriba a la izquierda y sombra abajo, un aro más oscuro, la cara
 -- blanca (en el Americano, con la letra encima del número), un reflejo y su sombra debajo. ball.set(n) la pinta
@@ -252,13 +236,20 @@ local function newRing(size: number, t: number, parent: Instance, center: UDim2)
 	return ring
 end
 
--- Izquierda, arriba: el panel de la bola
-local gamePanel = panel(M, LEFT_TOP, SIDE, GAME_H)
+-- Izquierda, arriba: el panel de la bola, con el lobby y su velocidad (o el modo que salió en el principal)
+local gamePanel = panel(M, LEFT_TOP, SIDE, L.gameH)
 gamePanel.Name = "PanelBola" -- los nombres de este archivo los usa el tutorial (Tutorial.client.luau) para señalar
-local headLabel = small(if compact then "BOLA" else "BOLA ACTUAL", PAD_SIDE, L.head, INNER, gamePanel)
+local lobbyLabel = Ui.label({
+	Text = "", TextSize = L.lobbySize, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+	Position = UDim2.fromOffset(PAD_SIDE, L.lobby), Size = UDim2.fromOffset(INNER, L.lobbyH), Parent = gamePanel,
+})
+local lobbySub = Ui.label({
+	Text = "", FontFace = F.bodyBold, TextSize = L.subSize, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+	Position = UDim2.fromOffset(PAD_SIDE, L.sub), Size = UDim2.fromOffset(INNER - 50, L.subH), Parent = gamePanel,
+})
 local ballCount = Ui.label({
-	Text = "", FontFace = F.number, TextSize = if compact then 12 else 14, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right,
-	Position = UDim2.fromOffset(PAD_SIDE, L.head), Size = UDim2.fromOffset(INNER, 18), Parent = gamePanel,
+	Text = "", FontFace = F.number, TextSize = L.subSize, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Right,
+	Position = UDim2.fromOffset(PAD_SIDE, L.sub), Size = UDim2.fromOffset(INNER, L.subH), Parent = gamePanel,
 })
 local ballCenter = UDim2.fromOffset(SIDE // 2, L.ballY)
 -- el hueco donde cae la bola: hundido (más oscuro arriba, con luz en el borde de abajo) y teñido de su color
@@ -282,9 +273,6 @@ local ballName = Ui.label({
 	Size = UDim2.fromOffset(INNER, L.nameH), Parent = gamePanel,
 })
 -- las 5 anteriores, en una bandeja hundida; al salir otra se corren un hueco
-if L.recentLabel then
-	small("ANTERIORES", PAD_SIDE, L.recentLabel, INNER, gamePanel)
-end
 local tray = Ui.new("Frame", {
 	Name = "Anteriores",
 	Position = UDim2.fromOffset(PAD_SIDE, L.tray), Size = UDim2.fromOffset(INNER, L.trayH), BackgroundColor3 = SOCKET, BackgroundTransparency = 0.25,
@@ -303,40 +291,96 @@ local recent = {}
 for k = 1, 5 do
 	recent[k] = newBall(RS, tray, { Position = slotAt(k), Visible = false })
 end
--- el tablero con todas las bolas que salieron (Board.client.luau): se abre tocando la bandeja o VER TODAS
+-- el tablero con todas las bolas que salieron (Board.client.luau): se abre tocando la bandeja
 local trayButton = Ui.new("TextButton", { Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = tray })
 trayButton.Activated:Connect(function()
 	Audio.play("click")
 	Ui.open("Board")
 end)
-if L.recentLabel then
-	local seeAll = Ui.button({
-		Text = "VER TODAS", TextSize = 14, TextColor3 = C.cyan, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Right,
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(PAD_SIDE + INNER, L.recentLabel - 4), Size = UDim2.fromOffset(110, 26), Parent = gamePanel,
+
+-- Izquierda, en medio: las 3 etapas, una por fila: número, nombre (con la figura dibujada si es de figura) y,
+-- debajo, quién la ganó o lo que te falta
+local stagePanel = panel(M, LEFT_TOP + L.gameH + SEP, SIDE, STAGES_H)
+stagePanel.Name = "Etapas"
+local ROW_W = SIDE - 2 * L.stagePad
+local chips = {}
+for s = 1, 3 do
+	local chip = Ui.new("Frame", {
+		Position = UDim2.fromOffset(L.stagePad, L.stagePad + (s - 1) * (L.stageRow + L.stageGap)), Size = UDim2.fromOffset(ROW_W, L.stageRow),
+		BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, Parent = stagePanel,
+	}, { Ui.corner(if compact then 8 else 10) })
+	chips[s] = {
+		frame = chip,
+		stroke = Ui.new("UIStroke", { Color = C.lime, Thickness = 1.5, Transparency = 1, Parent = chip }),
+		dot = Ui.label({
+			Text = tostring(s), FontFace = F.number, TextSize = if compact then 11 else 14, TextColor3 = C.sub, BackgroundTransparency = 0, BackgroundColor3 = C.panel,
+			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), Size = UDim2.fromOffset(L.dot, L.dot), Parent = chip,
+		}, { Ui.round() }),
+		fig = Ui.new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, L.dot + 12, 0.5, 0), BackgroundTransparency = 1, Parent = chip }),
+		name = Ui.label({ Text = "", TextSize = L.stageName, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = chip }),
+		status = Ui.label({
+			Text = "", FontFace = F.bodyBold, TextSize = L.stageStatus, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = chip,
+		}),
+		x0 = L.dot + 12, -- donde empiezan los textos (más a la derecha si hay figura)
+		figKey = nil, current = false,
+	}
+end
+
+-- Izquierda, abajo: los botones. Jugando, solo cantar, el comodín y OCULTAR, grandes; entre partidas, en su
+-- sitio, los menús (LOBBIES, tienda, misiones, ranking y ajustes) y OCULTAR.
+local actionPanel = panel(M, ACT_Y, SIDE, ACT_H)
+local function group(visible: boolean): Frame -- centrado, para que su rebote al aparecer crezca desde el centro
+	return Ui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+		Visible = visible, Parent = actionPanel,
 	})
-	seeAll.Activated:Connect(function()
-		Ui.open("Board")
-	end)
+end
+local playGroup, menuGroup = group(true), group(false)
+-- OCULTAR esconde los cartones para ver el mundo (va en los dos grupos; se conecta con setExpanded, más abajo)
+local hideButtons: { TextButton } = {}
+local function hideButton(props: { [string]: any }, width: number): TextButton
+	props.Text = ""
+	local b = Ui.button(props)
+	Ui.surface(b, C.sub, Color3.fromHex("#1E2A6A"), Color3.fromHex("#0E1438"), 10)
+	local row = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = b }, {
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	if width >= 120 then
+		Ui.icon("chevron", L.text + 2, C.sub, { LayoutOrder = 1, Parent = row })
+	end
+	Ui.label({ Text = "OCULTAR", TextSize = L.text, TextColor3 = C.sub, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = row })
+	table.insert(hideButtons, b)
+	return b
 end
 -- Cantar: un botón con grosor (su base asoma por debajo); cuando se puede, un halo suave late detrás y un destello
 -- lo cruza
+local claimY = L.actPad
 local claimGlow = Ui.new("Frame", {
-	Position = UDim2.fromOffset(PAD_SIDE - 6, L.claim - 6), Size = UDim2.fromOffset(INNER + 12, L.claimH + L.depth + 12), BackgroundColor3 = C.lime,
-	BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = gamePanel,
+	Position = UDim2.fromOffset(PAD_SIDE - 6, claimY - 6), Size = UDim2.fromOffset(INNER + 12, L.claimH + L.depth + 12), BackgroundColor3 = C.lime,
+	BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = playGroup,
 }, { Ui.corner(22) })
 local claimBase = Ui.new("Frame", {
-	Position = UDim2.fromOffset(PAD_SIDE, L.claim + L.depth), Size = UDim2.fromOffset(INNER, L.claimH), BackgroundColor3 = SOCKET, BorderSizePixel = 0, Parent = gamePanel,
+	Position = UDim2.fromOffset(PAD_SIDE, claimY + L.depth), Size = UDim2.fromOffset(INNER, L.claimH), BackgroundColor3 = SOCKET, BorderSizePixel = 0, Parent = playGroup,
 }, { Ui.corner(16) })
+-- el texto se encoge si no cabe («¡DOS LÍNEAS!»)
 local claimBtn = Ui.button({
-	Name = "Cantar", Text = "", TextSize = L.claimSize, BackgroundColor3 = C.panel, ZIndex = 2,
-	Position = UDim2.fromOffset(PAD_SIDE, L.claim), Size = UDim2.fromOffset(INNER, L.claimH), Parent = gamePanel,
-}, { Ui.corner(16), Ui.stroke(WHITE, 1.5, 0.85) })
+	Name = "Cantar", Text = "", TextScaled = true, BackgroundColor3 = C.panel, ZIndex = 2,
+	Position = UDim2.fromOffset(PAD_SIDE, claimY), Size = UDim2.fromOffset(INNER, L.claimH), Parent = playGroup,
+}, {
+	Ui.corner(16), Ui.stroke(WHITE, 1.5, 0.85), Ui.new("UITextSizeConstraint", { MaxTextSize = L.claimSize }),
+	Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }),
+})
 local claimShine = Ui.shine(claimBtn, 1.6)
+claimShine.Position, claimShine.Size = UDim2.fromOffset(-8, -10), UDim2.new(1, 16, 1, 20) -- el destello cruza el botón entero, sin el margen del texto
 claimShine.Visible = false
 local claimReady = false
 -- Comodín: una carta dibujada y el texto
 local wildBtn = Ui.button({
-	Text = "", BackgroundColor3 = C.panel, Position = UDim2.fromOffset(PAD_SIDE, L.wild), Size = UDim2.fromOffset(INNER, L.wildH), Parent = gamePanel,
+	Text = "", BackgroundColor3 = C.panel, Position = UDim2.fromOffset(PAD_SIDE, claimY + L.claimH + L.depth + L.gap + 2), Size = UDim2.fromOffset(INNER, L.wildH),
+	Parent = playGroup,
 }, { Ui.corner(10), Ui.stroke(C.gold, 1.5, 0.45) })
 local wildRow = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = wildBtn }, {
 	Ui.new("UIListLayout", {
@@ -346,71 +390,15 @@ local wildRow = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransp
 })
 local wildIcon = Ui.icon("card", L.wildSize + 4, C.gold, { LayoutOrder = 1, Parent = wildRow })
 local wildText = Ui.label({ Text = "", TextSize = L.wildSize, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = wildRow })
-
--- Izquierda, abajo: los menús (LOBBIES, tienda, misiones, ranking, ajustes) y OCULTAR para ver el mundo
-local menuPanel = panel(M, LEFT_TOP + GAME_H + L.menuGap, SIDE, MENU_H)
-local MENU_CELL = (INNER - L.rowGap) / 2
+hideButton({ Position = UDim2.fromOffset(PAD_SIDE, ACT_H - L.actPad - L.hideH), Size = UDim2.fromOffset(INNER, L.hideH), Parent = playGroup }, INNER)
+-- entre partidas: los menús en dos columnas, con OCULTAR en el último hueco
+local MENU_CELL = (INNER - L.gap) / 2
+local MENU_ROW = math.min(L.row, (ACT_H - 2 * L.actPad - 2 * L.gap) / 3)
 local menuGrid = Dock.new(Ui.new("Frame", {
-	Position = UDim2.fromOffset(PAD_SIDE, L.menuPad), Size = UDim2.fromOffset(INNER, 3 * L.row + 2 * L.rowGap), BackgroundTransparency = 1, Parent = menuPanel,
-}), 2, MENU_CELL, L.row, L.rowGap, L.text, true)
-local hideBtn = Ui.button({ Text = "", LayoutOrder = 99, Parent = menuGrid })
-Ui.surface(hideBtn, C.sub, Color3.fromHex("#1E2A6A"), Color3.fromHex("#0E1438"), 10)
-local hideRow = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = hideBtn }, {
-	Ui.new("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
-	}),
-})
-if MENU_CELL >= 90 then
-	Ui.icon("chevron", L.text + 2, C.sub, { LayoutOrder = 1, Parent = hideRow })
-end
-Ui.label({ Text = "OCULTAR", TextSize = L.text, TextColor3 = C.sub, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = hideRow })
-
--- Arriba: franja con las 3 etapas (en móvil, con el lobby delante: no hay título)
-local strip = panel(CARDS_X, STRIP_Y, CARDS_W, STRIP_H, nil, 14)
-strip.Name = "Etapas"
-local TAG_W = if compact then 118 else 0
-local stripTag, stripSub = nil, nil
-if compact then
-	stripTag = Ui.label({
-		Text = "", TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(10, 3), Size = UDim2.fromOffset(TAG_W - 12, 18), Parent = strip,
-	})
-	stripSub = Ui.label({
-		Text = "", FontFace = F.bodyBold, TextSize = 12, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(10, 20), Size = UDim2.fromOffset(TAG_W - 12, 15), Parent = strip,
-	})
-end
-local CHIP_GAP = if compact then 4 else 6
-local CHIP_H = STRIP_H - 8
-local CHIP_W = math.floor((CARDS_W - TAG_W - 8 - 2 * CHIP_GAP) / 3)
-local DOT = CHIP_H - 10
-local STATUS_W = if compact then 84 else 112
-local chips = {}
-for s = 1, 3 do
-	local chip = Ui.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(TAG_W + 4 + (s - 1) * (CHIP_W + CHIP_GAP) + CHIP_W / 2, STRIP_H / 2),
-		Size = UDim2.fromOffset(CHIP_W, CHIP_H), BackgroundColor3 = WHITE, BackgroundTransparency = 0.95, Parent = strip,
-	}, { Ui.corner(10) })
-	chips[s] = {
-		frame = chip,
-		stroke = Ui.new("UIStroke", { Color = C.lime, Thickness = 1.5, Transparency = 1, Parent = chip }),
-		dot = Ui.label({
-			Text = tostring(s), FontFace = F.number, TextSize = if compact then 12 else 14, TextColor3 = C.sub, BackgroundTransparency = 0, BackgroundColor3 = C.panel,
-			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 6, 0.5, 0), Size = UDim2.fromOffset(DOT, DOT), Parent = chip,
-		}, { Ui.round() }),
-		fig = Ui.new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, DOT + 12, 0.5, 0), BackgroundTransparency = 1, Parent = chip }),
-		name = Ui.label({
-			Text = "", TextSize = if compact then 14 else 17, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-			AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, DOT + 12, 0.5, 0), Size = UDim2.fromOffset(CHIP_W - DOT - 24 - STATUS_W, CHIP_H - 4), Parent = chip,
-		}),
-		status = Ui.label({
-			Text = "", FontFace = F.bodyBold, TextSize = if compact then 12 else 14, TextXAlignment = Enum.TextXAlignment.Right, TextTruncate = Enum.TextTruncate.AtEnd,
-			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(STATUS_W, CHIP_H - 4), Parent = chip,
-		}),
-		figKey = nil, current = false,
-	}
-end
+	AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, PAD_SIDE, 0.5, 0), Size = UDim2.fromOffset(INNER, 3 * MENU_ROW + 2 * L.gap),
+	BackgroundTransparency = 1, Parent = menuGroup,
+}), 2, MENU_CELL, MENU_ROW, L.gap, L.text, true)
+hideButton({ LayoutOrder = 99, Parent = menuGrid }, MENU_CELL)
 
 -- Centro: cartones
 local cardsArea = Ui.new("Frame", { Name = "Cartones", Position = UDim2.fromOffset(CARDS_X, TOP), Size = UDim2.fromOffset(CARDS_W, CARDS_H), BackgroundTransparency = 1, Parent = main })
@@ -437,6 +425,20 @@ local overlayBody = Ui.label({
 	Text = "", FontFace = F.bodyBold, TextSize = O.bodySize, TextColor3 = C.sub, TextWrapped = true, Size = UDim2.fromOffset(RW, O.body), Parent = overlay,
 })
 local overlaySummary = Ui.label({ Text = "", FontFace = F.number, TextSize = if compact then 15 else 18, TextColor3 = C.gold, Size = UDim2.fromOffset(RW, O.summary), Parent = overlay })
+-- Si estás solo en tu lobby y en otro hay gente, un aviso con un botón para ir: con pocos jugadores, mejor juntos.
+local joinRow = Ui.new("Frame", {
+	Size = UDim2.fromOffset(RW, O.row), BackgroundColor3 = C.lime, BackgroundTransparency = 0.86, Visible = false, Parent = overlay,
+}, { Ui.corner(12), Ui.stroke(C.lime, 1.5, 0.5) })
+local joinText = Ui.label({
+	Text = "", FontFace = F.bodyBold, TextSize = if compact then 14 else 17, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+	Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -(if compact then 120 else 140), 1, 0), Parent = joinRow,
+})
+local JOIN_W = if compact then 92 else 112
+local joinBtn = Ui.button({
+	Text = "IR  ▶", TextSize = if compact then 15 else 18, BackgroundColor3 = C.lime,
+	Position = UDim2.fromOffset(RW - JOIN_W - 6, 5), Size = UDim2.fromOffset(JOIN_W, O.row - 10), Parent = joinRow,
+}, { Ui.corner(10) })
+local joinTo = nil -- el lobby al que lleva el botón (Bingo.LOBBIES)
 local function separator(): Frame
 	return Ui.new("Frame", { Size = UDim2.fromOffset(RW, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.7, BorderSizePixel = 0, Parent = overlay }, {
 		Ui.new("UIGradient", { Transparency = fade() }),
@@ -505,7 +507,7 @@ local overlayTimer = Ui.label({
 	Text = "", FontFace = F.number, TextSize = if compact then 30 else 38, TextColor3 = C.lime, TextXAlignment = Enum.TextXAlignment.Left,
 	Position = UDim2.new(0.5, 8, 0, 0), Size = UDim2.new(0.5, -8, 1, 0), Parent = timerRow,
 })
-local overlayRows = { overlayTitle, modeRow, overlayBody, overlaySummary, sep1, cardsRow, voteRow, sep2, timerRow }
+local overlayRows = { overlayTitle, modeRow, overlayBody, overlaySummary, joinRow, sep1, cardsRow, voteRow, sep2, timerRow }
 local function stackOverlay()
 	local y = O.pad
 	for _, r in overlayRows do
@@ -809,24 +811,56 @@ end)
 
 -- Coloca los cartones con el tema y el marcador equipados, eligiendo cuántos van por fila
 -- para que las casillas salgan lo más grandes posible.
-local GAP, PAD, CELL_GAP = if compact then 8 else 12, if compact then 6 else 8, if compact then 3 else 4
+local GAP, PAD, CELL_GAP = if compact then 7 else 10, if compact then 5 else 6, 3
 local LETTER_H = if compact then 18 else 24 -- fila de letras B-I-N-G-O o de tramos del 80 (con su hueco)
-local MAX_CELL = if compact then 66 else 76
+local MAX_CELL = if compact then 76 else 92
 local heads = {} -- heads[cartón][columna] = { tile, ring }: la cabecera de cada columna (Americano y Bingo 80)
 
-local function layoutFor(m, count: number): (number, number, number)
+local function layoutFor(m, count: number, w: number, h: number): (number, number, number)
 	local letters = if m.balls == 75 or m.balls == 80 then LETTER_H else 0
 	local best, bestSize = 1, 0
 	for perRow = 1, count do
 		local rowsOfCards = math.ceil(count / perRow)
-		local fitW = ((CARDS_W - GAP * (perRow - 1)) / perRow - 2 * PAD - CELL_GAP * (m.cols - 1)) / m.cols
-		local fitH = ((CARDS_H - GAP * (rowsOfCards - 1)) / rowsOfCards - 2 * PAD - letters - CELL_GAP * (m.rows - 1)) / m.rows
+		local fitW = ((w - GAP * (perRow - 1)) / perRow - 2 * PAD - CELL_GAP * (m.cols - 1)) / m.cols
+		local fitH = ((h - GAP * (rowsOfCards - 1)) / rowsOfCards - 2 * PAD - letters - CELL_GAP * (m.rows - 1)) / m.rows
 		local size = math.floor(math.min(fitW, fitH, MAX_CELL))
 		if size > bestSize then
 			best, bestSize = perRow, size
 		end
 	end
 	return best, bestSize, letters
+end
+
+-- Los cartones van de arriba abajo, pero arriba a la izquierda están los botones de Roblox (menú, chat…): si en
+-- esta pantalla llegan hasta los cartones (en el móvil suele pasar), estos se apartan a la derecha o empiezan
+-- debajo, lo que los deje más grandes. Devuelve la esquina de arriba a la izquierda de su zona.
+-- shortcut: no sigue a esa barra cuando Roblox la despliega (sus cambios de TopbarInset); si se quedara más ancha,
+-- taparía la esquina del primer cartón hasta que cambie la pantalla o haya otro reparto.
+local function cardsCorner(m, count: number): (number, number)
+	local scale = root.AbsoluteSize.Y / Ui.H
+	local inset = GuiService.TopbarInset
+	if scale <= 0 then
+		return CARDS_X, TOP
+	end
+	-- de la pantalla al diseño (AbsolutePosition empieza debajo de la barra de Roblox: GetGuiInset)
+	local right = (inset.Min.X - root.AbsolutePosition.X) / scale + 8
+	local below = (inset.Max.Y - root.AbsolutePosition.Y - GuiService:GetGuiInset().Y) / scale + 6
+	if right <= CARDS_X or below <= TOP then
+		return CARDS_X, TOP
+	end
+	local _, besideSize = layoutFor(m, count, CARDS_X + CARDS_W - right, CARDS_H)
+	local _, belowSize = layoutFor(m, count, CARDS_W, BOTTOM - below)
+	if besideSize >= belowSize then
+		return math.ceil(right), TOP
+	end
+	return CARDS_X, math.ceil(below)
+end
+
+local function placeCards(m, count: number): (number, number, number)
+	local x, y = cardsCorner(m, count)
+	local w, h = CARDS_X + CARDS_W - x, BOTTOM - y
+	cardsArea.Position, cardsArea.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h)
+	return layoutFor(m, count, w, h)
 end
 
 -- La columna de la bola que acaba de salir se marca en la cabecera de cada cartón (borde blanco y un saltito):
@@ -886,7 +920,7 @@ local function buildCards()
 	end
 	cards, cardsMode, cardsGame = data.cards, m, data.game
 
-	local perRow, size, letters = layoutFor(m, #cards)
+	local perRow, size, letters = placeCards(m, #cards)
 	local cardW = m.cols * size + CELL_GAP * (m.cols - 1) + 2 * PAD
 	local cardH = letters + m.rows * size + CELL_GAP * (m.rows - 1) + 2 * PAD
 	Ui.new("UIGridLayout", {
@@ -965,7 +999,7 @@ local function buildCards()
 			local icon = value ~= 0 and Bingo.ballIcon(m, value)
 			local text = Ui.label({
 				Text = if free then "★" elseif value == 0 or icon then "" else tostring(value),
-				FontFace = F.number, TextSize = math.floor(size * 0.44),
+				FontFace = F.number, TextSize = math.floor(size * 0.5),
 				TextColor3 = if free then C.cell else theme.ink, ZIndex = 2, Size = UDim2.fromScale(1, 1), Parent = face,
 			})
 			if icon then -- en la Lotería, el dibujo; marcada, el sello asoma alrededor
@@ -1011,7 +1045,6 @@ local function renderBall()
 	miniBall.set(n)
 	ringColor = ballColor(n):Lerp(WHITE, 0.2)
 	socket.BackgroundColor3 = ballColor(n):Lerp(SOCKET, 0.82)
-	headLabel.Text = if deck then (if compact then "CARTA" else "CARTA ACTUAL") else (if compact then "BOLA" else "BOLA ACTUAL")
 	if not mode or not n then
 		ballName.Text, ballCount.Text = "", ""
 	elseif deck or mode.balls == 80 then
@@ -1033,7 +1066,7 @@ local function renderBall()
 	emphasize(columnOf(n))
 end
 
--- La franja de etapas: número, nombre (con la figura dibujada si es de figura) y quién la ganó.
+-- Las etapas: número, nombre (con la figura dibujada si es de figura) y, debajo, quién la ganó.
 local function renderStages()
 	-- antes de la primera partida: las etapas del modo fijo del lobby, sin la figura (aún no se ha sorteado)
 	local known = mode ~= nil and (phase == "playing" or phase == "results")
@@ -1047,7 +1080,7 @@ local function renderStages()
 			chip.fig:ClearAllChildren()
 			local w = 0
 			if fig then
-				local cs = if m.cols >= 5 then (if compact then 4 else 5) else (if compact then 5 else 6)
+				local cs = if m.cols >= 5 then (if compact then 3 else 5) else (if compact then 4 else 6)
 				for idx = 1, m.rows * m.cols do
 					local r, c = (idx - 1) // m.cols, (idx - 1) % m.cols
 					Ui.new("Frame", {
@@ -1058,15 +1091,14 @@ local function renderStages()
 				w = m.cols * (cs + 1) - 1
 				chip.fig.Size = UDim2.fromOffset(w, m.rows * (cs + 1) - 1)
 			end
-			local x0 = DOT + 12 + (if w > 0 then w + 8 else 0)
-			chip.name.Position = UDim2.new(0, x0, 0.5, 0)
-			chip.name.Size = UDim2.fromOffset(CHIP_W - x0 - STATUS_W - 12, CHIP_H - 4)
+			chip.x0 = L.dot + 12 + (if w > 0 then w + 6 else 0)
 		end
 		-- con la figura dibujada basta su nombre («DIAMANTE»); sin ella, el tipo de etapa
 		chip.name.Text = if not st then "ETAPA " .. s elseif fig then fig.name else (st.label or st.name)
 		local names = winners[s] or {}
 		local current = phase == "playing" and s == stage
 		local won = #names > 0
+		chip.status.AutoLocalize = not won -- los nombres no se traducen
 		if won then
 			chip.status.Text = table.concat(names, ", ")
 			chip.status.TextColor3 = C.gold
@@ -1074,6 +1106,12 @@ local function renderStages()
 			chip.status.Text = if phase == "results" then "SIN GANADOR" else ""
 			chip.status.TextColor3 = C.dim
 		end -- la etapa en juego dice lo que te falta (paintCells, que va después)
+		-- con algo debajo (quién ganó o lo que te falta) el nombre sube; si no, va centrado en su fila
+		local half, textW = L.stageRow // 2, ROW_W - chip.x0 - 6
+		local twoLines = current or chip.status.Text ~= ""
+		chip.name.Position = UDim2.fromOffset(chip.x0, if twoLines then 2 else (L.stageRow - half) // 2)
+		chip.name.Size = UDim2.fromOffset(textW, half - 1)
+		chip.status.Position, chip.status.Size = UDim2.fromOffset(chip.x0, half), UDim2.fromOffset(textW, half - 3)
 		chip.dot.BackgroundColor3 = if won then C.gold elseif current then C.lime else C.panel
 		chip.dot.TextColor3 = if won or current then C.ink else C.sub
 		chip.name.TextColor3 = if current then C.text else C.sub
@@ -1092,21 +1130,51 @@ local function renderTitle()
 	-- el modo solo se nombra en el principal, que lo sortea; en los demás ya lo dice el lobby
 	local showMode = mode ~= nil and lobbyInfo ~= nil and lobbyInfo.mode == nil and (phase == "playing" or phase == "results")
 	local fast = turbo and phase == "playing"
-	title.Text, title.TextColor3 = name, color
-	modeTag.Visible = showMode
-	if showMode then
-		modeTag.Text = mode.name
-		modeTag.BackgroundColor3 = Color3.fromHex(mode.color)
+	lobbyLabel.Text = if compact then string.gsub(name, "^LOBBY ", "") else name
+	lobbyLabel.TextColor3 = color
+	lobbySub.Text = if fast then "TURBO"
+		elseif showMode then mode.name
+		elseif phase == "playing" then (if compact then "NORMAL" else "VELOCIDAD NORMAL")
+		else ""
+	lobbySub.TextColor3 = if fast then C.gold elseif showMode then Color3.fromHex(mode.color) else C.sub
+end
+
+-- Jugando, los botones de la partida; entre partidas, los menús (cada cambio entra con un rebote).
+local shownPlaying = nil
+local function renderActions()
+	local playing = phase == "playing"
+	if playing ~= shownPlaying then
+		if shownPlaying ~= nil then
+			Ui.pop(if playing then playGroup else menuGroup, 0, 0.9)
+		end
+		shownPlaying = playing
+		playGroup.Visible = playing
+		menuGroup.Visible = not playing
 	end
-	turboTag.Visible = fast
-	if stripTag and stripSub then
-		stripTag.Text, stripTag.TextColor3 = string.gsub(name, "^LOBBY ", ""), color
-		stripSub.Text = if fast then "TURBO"
-			elseif showMode then mode.name
-			elseif phase == "playing" then "VELOCIDAD NORMAL"
-			else "ETAPAS"
-		stripSub.TextColor3 = if fast then C.gold elseif showMode then Color3.fromHex(mode.color) else C.sub
+end
+
+-- El aviso de juntarse: el lobby con más gente, si en el tuyo no hay nadie más. Devuelve si cambió de tamaño.
+local function refreshJoin(): boolean
+	local best, bestN = nil, 0
+	if folder and (folder:GetAttribute("Players") or 0) <= 1 then
+		for _, info in Bingo.LOBBIES do
+			local f = state:FindFirstChild(info.key)
+			local n = if f and f ~= folder then f:GetAttribute("Players") or 0 else 0
+			if n > bestN then
+				best, bestN = info, n
+			end
+		end
 	end
+	joinTo = best
+	if best then
+		joinText.Text = (if bestN == 1 then "Hay 1 jugador en " else "Hay " .. bestN .. " jugando en ") .. best.name
+	end
+	local changed = joinRow.Visible ~= (best ~= nil)
+	if changed and best then
+		Ui.pop(joinRow, 0, 0.85)
+	end
+	joinRow.Visible = best ~= nil
+	return changed
 end
 
 local function renderOverlay()
@@ -1119,6 +1187,7 @@ local function renderOverlay()
 		return
 	end
 	local lobbyMode = if lobbyInfo and lobbyInfo.mode then Bingo.MODES[lobbyInfo.mode] else nil
+	overlayBody.AutoLocalize = phase == "waiting" -- en resultados lleva nombres de jugadores
 	if phase == "waiting" then
 		overlayTitle.Text = "PRÓXIMA PARTIDA"
 		-- no hay automarcado: quien llega nuevo tiene que saber que marca él
@@ -1164,6 +1233,7 @@ local function renderOverlay()
 		v.count.Text = tostring(count)
 		v.count.Visible = count > 0
 	end
+	refreshJoin()
 	stackOverlay()
 end
 
@@ -1179,6 +1249,7 @@ end
 
 local function render()
 	renderTitle()
+	renderActions()
 	renderBall()
 	renderStages()
 	renderOverlay()
@@ -1205,10 +1276,12 @@ local function setExpanded(on: boolean)
 	end
 	gui:SetAttribute("Expanded", on)
 end
-hideBtn.Activated:Connect(function()
-	Audio.play("click")
-	setExpanded(false)
-end)
+for _, b in hideButtons do
+	b.Activated:Connect(function()
+		Audio.play("click")
+		setExpanded(false)
+	end)
+end
 showBtn.Activated:Connect(function()
 	Audio.play("click")
 	setExpanded(true)
@@ -1299,6 +1372,23 @@ player.CharacterAdded:Connect(function()
 		task.delay(0.6, faceForward)
 	end
 end)
+
+-- Al sentarse en un lobby se abren los cartones (si estaban ocultos). En las atracciones no: ahí se va a mirar.
+local function watchSeat(character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	if humanoid then
+		humanoid.Seated:Connect(function(active: boolean, seat: BasePart?)
+			local ride = seat and seat.Parent and (seat.Parent:HasTag("RideCar") or seat.Parent:HasTag("Swing"))
+			if active and folder and not expanded and not ride then
+				setExpanded(true)
+			end
+		end)
+	end
+end
+player.CharacterAdded:Connect(watchSeat)
+if player.Character then
+	task.spawn(watchSeat, player.Character)
+end
 
 local LOBBY_ATTRIBUTES = {
 	"Phase", "NextAt", "NextBall", "GameId", "Mode", "Figures", "Stage", "Drawn", "Winners",
@@ -1449,12 +1539,50 @@ player:GetAttributeChangedSignal("Cards"):Connect(buildCards)
 bind()
 buildCards()
 
--- Cuenta atrás del panel de espera / ganadores (y de la barra con los cartones ocultos)
+-- Si cambia la pantalla (o el HUD se acaba de encender: apagado, Roblox no actualiza dónde cae) y los cartones
+-- tendrían que ir en otro sitio, se vuelven a colocar.
+local relayout = 0
+local function screenChanged()
+	relayout += 1
+	local token = relayout
+	task.delay(0.3, function()
+		if token == relayout and cardsMode and #cards > 0 then
+			local x, y = cardsCorner(cardsMode, #cards)
+			if cardsArea.Position ~= UDim2.fromOffset(x, y) then
+				buildCards()
+			end
+		end
+	end)
+end
+root:GetPropertyChangedSignal("AbsolutePosition"):Connect(screenChanged)
+root:GetPropertyChangedSignal("AbsoluteSize"):Connect(screenChanged)
+
+local travelling = false
+joinBtn.Activated:Connect(function()
+	local info = joinTo
+	if not info or travelling then
+		return
+	end
+	travelling = true
+	Audio.play("click")
+	Ui.transition(info.name, info.place, Color3.fromHex(info.color), function()
+		Remotes.ChooseLobby:InvokeServer(info.key)
+	end)
+	travelling = false
+end)
+
+-- Cuenta atrás del panel de espera / ganadores (y de la barra con los cartones ocultos); cada segundo, el aviso
+-- de juntarse (la gente de los otros lobbies cambia sin que cambie nada del tuyo)
 task.spawn(function()
+	local ticks = 0
 	while true do
 		local left = nextAt - workspace:GetServerTimeNow()
+		ticks += 1
 		if overlay.Visible then
 			overlayTimer.Text = Ui.time(left)
+			if ticks % 5 == 0 and refreshJoin() then
+				stackOverlay()
+			end
 		end
 		if bar.Visible and (phase == "waiting" or phase == "results") then
 			barSub.Text = "Siguiente partida en " .. Ui.time(left)

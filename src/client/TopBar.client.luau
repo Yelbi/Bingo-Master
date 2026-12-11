@@ -137,11 +137,11 @@ task.spawn(function()
 	end
 end)
 
--- En móvil, con los cartones abiertos, la barra se esconde para dejarles sitio.
+-- Con los cartones abiertos la barra se esconde: los cartones llegan hasta arriba.
 task.spawn(function()
 	local hud = playerGui:WaitForChild("Hud")
 	local function refresh()
-		gui.Enabled = not (Ui.compact and hud.Enabled and hud:GetAttribute("Expanded") == true)
+		gui.Enabled = not (hud.Enabled and hud:GetAttribute("Expanded") == true)
 	end
 	hud:GetAttributeChangedSignal("Expanded"):Connect(refresh)
 	hud:GetPropertyChangedSignal("Enabled"):Connect(refresh)

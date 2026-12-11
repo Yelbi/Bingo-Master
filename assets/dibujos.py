@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# Dibujos de Bingo Master: las 36 cartas de la Lotería, la corona, los sellos de los marcadores, los iconos de la tienda y las insignias.
+# Dibujos de Bingo Master: las 36 cartas de la Lotería, la corona, el aplauso, los sellos de los marcadores, los iconos de la tienda
+# y las insignias.
 # Cada dibujo es un SVG escrito a mano (contorno oscuro, colores con degradado y un brillo) que resvg pasa a PNG
 # de 256×256 en assets/iconos/. Uso: python3 assets/dibujos.py [hoja.png]  (la hoja es una muestra de todos).
 # Para subirlos, Studio (con Vinegar) solo ve ~/Documentos y ~/Imágenes: se copian a ~/Imágenes/bingo-master.
@@ -537,6 +538,24 @@ def foco():
             + hl('M 80,104 C 80,78 96,58 118,50', 11, 0.75))
 
 
+def mano_lado() -> str:  # mano de lado con los dedos juntos, apuntando hacia arriba desde la muñeca (0,0); pulgar a la izquierda
+    shapes = ['<rect x="-30" y="-152" width="60" height="152" rx="30"/>', ('tube', 'M -22,-46 C -40,-56 -50,-74 -48,-92', 20)]
+    seps = ''.join(f'<path d="M {x},-140 L {x},-104" stroke="{OUT}" stroke-opacity="0.3" stroke-width="4" stroke-linecap="round"/>'
+                   for x in (-10, 5, 18))
+    return union(shapes, 'url(#gold_b)') + seps + hl('M -14,-126 L -14,-70', 7, 0.6)  # dorada, como el emoji: se ve más
+
+
+def aplauso():  # reacción: dos manos que se juntan por las puntas de los dedos, con rayitas de golpe alrededor
+    cx, cy = 128, 84  # donde chocan las manos
+    lines = ' '.join(f'M {cx + 58 * math.cos(math.radians(a)):.1f},{cy + 58 * math.sin(math.radians(a)):.1f} '
+                     f'L {cx + 82 * math.cos(math.radians(a)):.1f},{cy + 82 * math.sin(math.radians(a)):.1f}'
+                     for a in (-168, -132, -48, -12))
+    return (f'<path d="{lines}" fill="none" {s(10)}/>'
+            + f'<g transform="translate(160 232) scale(-1 1) rotate(16)">{mano_lado()}</g>'
+            + f'<g transform="translate(96 232) rotate(16)">{mano_lado()}</g>'
+            + sparkle(128, 22, 14, '#FFE36E', 4))
+
+
 LOTERIA = [  # (archivo, dibujo), en el orden de Bingo.DECK
     ('sol', sol), ('luna', luna), ('estrella', estrella), ('corazon', corazon), ('campana', campana), ('mundo', mundo),
     ('pino', pino), ('pescado', pescado), ('pajaro', pajaro), ('mano', mano), ('corona', corona), ('paraguas', paraguas),
@@ -559,9 +578,27 @@ SHEEN = ('<defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><
          '<ellipse cx="94" cy="82" rx="44" ry="22" transform="rotate(-35 94 82)" fill="#FFFFFF" fill-opacity="0.45" filter="url(#soft)"/>')
 
 
-def ink(c: str) -> str:  # tinta: más clara en el centro y más oscura en el borde, donde se acumula
-    return (f'<defs><radialGradient id="ink" cx="0.46" cy="0.42" r="0.62"><stop offset="0" stop-color="{shade(c, 0.28)}"/>'
+def ink(c: str, whole: bool = False) -> str:  # tinta: más clara en el centro y más oscura en el borde, donde se acumula
+    # whole: un solo degradado para todo el sello (si está hecho de varias formas), no uno por forma
+    where = 'gradientUnits="userSpaceOnUse" cx="118" cy="108" r="158"' if whole else 'cx="0.46" cy="0.42" r="0.62"'
+    return (f'<defs><radialGradient id="ink" {where}><stop offset="0" stop-color="{shade(c, 0.28)}"/>'
             f'<stop offset="0.72" stop-color="{c}"/><stop offset="1" stop-color="{shade(c, -0.22)}"/></radialGradient></defs>')
+
+
+def blob(shapes, c: str, w: float = 10) -> str:
+    """Formas de tinta con un solo borde por fuera, sin costuras entre ellas (como union, pero con el borde del color
+    del sello). Una forma es una etiqueta sin relleno ni trazo, o ('tube', d, ancho) para un trazo grueso."""
+    rim = shade(c, -0.3)
+    back, front = [], []
+    for sh in shapes:
+        if isinstance(sh, tuple):
+            _, d, width = sh
+            back.append(f'<path d="{d}" fill="none" stroke="{rim}" stroke-width="{width + w}" stroke-linecap="round" stroke-linejoin="round"/>')
+            front.append(f'<path d="{d}" fill="none" stroke="url(#ink)" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"/>')
+        else:
+            back.append(sh.replace('/>', f' fill="{rim}" stroke="{rim}" stroke-width="{w}" stroke-linejoin="round"/>'))
+            front.append(sh.replace('/>', ' fill="url(#ink)"/>'))
+    return ink(c, True) + ''.join(back) + ''.join(front)
 
 
 def sello_punto(c: str) -> str:
@@ -639,10 +676,79 @@ def sello_corona(c: str) -> str:
             + f'<circle cx="180" cy="207" r="8" fill="url(#blue_b)" stroke="{rim}" stroke-width="4"/>')
 
 
+def sello_flor(c: str) -> str:  # cinco pétalos y el centro claro, donde va el número
+    petals = [f'<circle cx="{128 + 66 * math.cos(math.radians(-90 + k * 72)):.1f}" cy="{128 + 66 * math.sin(math.radians(-90 + k * 72)):.1f}" r="52"/>'
+              for k in range(5)]
+    return (blob(petals, c) + f'<circle cx="128" cy="128" r="52" fill="{shade(c, 0.6)}" stroke="{shade(c, -0.3)}" stroke-width="6"/>'
+            + SHEEN)
+
+
+def sello_trebol(c: str) -> str:  # trébol de cuatro hojas con su tallo
+    turns = (45, 135, 225, 315)
+    leaves = [f'<path d="{HEART}" transform="translate(128 120) rotate({a}) translate(0 -8) scale(0.47) translate(-128 -220)"/>' for a in turns]
+    veins = ''.join(f'<path d="M 128,120 L {128 + 62 * math.sin(math.radians(a)):.1f},{120 - 62 * math.cos(math.radians(a)):.1f}" '
+                    f'stroke="{shade(c, 0.45)}" stroke-opacity="0.7" stroke-width="5" stroke-linecap="round"/>' for a in turns)
+    return blob([('tube', 'M 128,150 C 130,190 140,214 160,240', 16), '<circle cx="128" cy="120" r="22"/>'] + leaves, c) + veins + SHEEN
+
+
+def sello_luna(c: str) -> str:  # luna llena: el punto de tinta con sus cráteres
+    craters = ''.join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{shade(c, -0.16)}" fill-opacity="0.55"/>'
+                      for x, y, r in ((84, 150, 20), (160, 186, 14), (176, 96, 11), (110, 202, 8), (196, 146, 7)))
+    return sello_punto(c).replace(SHEEN, '') + craters + SHEEN
+
+
+def sello_rayo(c: str) -> str:  # rayo ancho, para que el número quepa dentro
+    bolt = '<polygon points="160,4 46,140 112,140 80,252 214,100 148,100 196,4"/>'
+    return blob([bolt], c, 12) + SHEEN
+
+
+def sello_burbuja(c: str) -> str:  # pompa de jabón: clara por dentro, borde de color con reflejos de arcoíris
+    return (f'<defs><radialGradient id="pompa" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="{shade(c, 0.75)}" stop-opacity="0.55"/>'
+            f'<stop offset="0.7" stop-color="{shade(c, 0.35)}" stop-opacity="0.75"/><stop offset="1" stop-color="{c}"/></radialGradient>'
+            '<filter id="iris" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>'
+            '<circle cx="128" cy="128" r="114" fill="url(#pompa)"/>'
+            '<path d="M 60,210 A 114,114 0 0 0 196,224" fill="none" stroke="#FF8FD0" stroke-opacity="0.7" stroke-width="12" filter="url(#iris)"/>'
+            '<path d="M 230,90 A 114,114 0 0 1 236,160" fill="none" stroke="#B8FF9E" stroke-opacity="0.7" stroke-width="12" filter="url(#iris)"/>'
+            f'<circle cx="128" cy="128" r="114" fill="none" stroke="{shade(c, -0.25)}" stroke-width="6"/>'
+            '<path d="M 52,110 A 80,80 0 0 1 112,48" fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="14" stroke-linecap="round"/>'
+            '<circle cx="62" cy="140" r="8" fill="#FFFFFF" fill-opacity="0.85"/>')
+
+
+def sello_huella(c: str) -> str:  # huella: la almohadilla en el centro (ahí va el número) y cuatro dedos
+    pad = ('<path d="M 128,96 C 164,96 202,124 204,160 C 206,188 182,200 162,193 C 148,188 140,182 128,182 C 116,182 108,188 94,193 '
+           'C 74,200 50,188 52,160 C 54,124 92,96 128,96 Z"/>')
+    toes = [f'<ellipse cx="{x}" cy="{y}" rx="{rx}" ry="{ry}" transform="rotate({r} {x} {y})"/>'
+            for x, y, rx, ry, r in ((46, 96, 23, 29, -25), (94, 44, 24, 31, -10), (162, 44, 24, 31, 10), (210, 96, 23, 29, 25))]
+    return blob([pad] + toes, c) + SHEEN
+
+
+def sello_arcoiris(c: str) -> str:  # anillos del arcoíris y el centro claro, donde va el número
+    rings = ''.join(f'<circle cx="128" cy="128" r="{r}" fill="{col}"/>' for r, col in
+                    ((118, '#E8455A'), (108, '#FF8A3D'), (98, '#FFD23F'), (88, '#4CC47A'), (78, '#3FA2F0'), (68, '#8E6BEA')))
+    return (rings + f'<circle cx="128" cy="128" r="58" fill="{shade(c, 0.72)}"/>'
+            + '<circle cx="128" cy="128" r="118" fill="none" stroke="#20183F" stroke-opacity="0.25" stroke-width="4"/>' + SHEEN)
+
+
+def sello_copo(c: str) -> str:  # copo de nieve grueso con el centro grande, donde va el número
+    arms = []
+    for k in range(6):
+        a = math.radians(-90 + k * 60)
+        arms.append(('tube', f'M 128,128 L {128 + 98 * math.cos(a):.1f},{128 + 98 * math.sin(a):.1f}', 30))
+        px, py = 128 + 72 * math.cos(a), 128 + 72 * math.sin(a)
+        for side in (-1, 1):
+            b = a + side * math.radians(50)
+            arms.append(('tube', f'M {px:.1f},{py:.1f} L {px + 30 * math.cos(b):.1f},{py + 30 * math.sin(b):.1f}', 18))
+    return blob(arms + ['<circle cx="128" cy="128" r="58"/>'], c) + f'<circle cx="128" cy="128" r="46" fill="{shade(c, 0.5)}" fill-opacity="0.6"/>' + SHEEN
+
+
 SELLOS = [  # (archivo, dibujo, color del marcador en Catalog)
     ('clasico', sello_punto, '#FF2E88'), ('lima', sello_punto, '#B6FF3B'), ('cielo', sello_punto, '#2FB8FF'),
     ('sol', sello_punto, '#FF8A3D'), ('estrella', sello_estrella, '#FFC53D'), ('corazon', sello_corazon, '#FF4F7B'),
     ('diamante', sello_diamante, '#5FE3FF'), ('galaxia', sello_galaxia, '#9B6BFF'), ('corona', sello_corona, '#FFC53D'),
+    ('menta', sello_punto, '#3DDCB0'), ('lavanda', sello_punto, '#B18CFF'), ('cereza', sello_punto, '#E8384F'),
+    ('flor', sello_flor, '#FF7EC4'), ('trebol', sello_trebol, '#3CC46A'), ('luna', sello_luna, '#FFD84A'),
+    ('rayo', sello_rayo, '#FFC93A'), ('burbuja', sello_burbuja, '#9DE7FF'), ('huella', sello_huella, '#C98B5E'),
+    ('arcoiris', sello_arcoiris, '#FFE07A'), ('copo', sello_copo, '#7FD8FF'),
 ]
 
 
@@ -747,24 +853,63 @@ def insignia_nivel() -> str:  # Nivel 10: estrella dorada con el 10 y NIVEL deba
 INSIGNIAS = [('etapa', insignia_etapa), ('bingo', insignia_bingo), ('modos', insignia_modos), ('oro', insignia_oro), ('nivel', insignia_nivel)]
 
 
-def render(name: str, body: str, size: int = 256) -> str:
+def rasterize(body: str, out: str, size: int = 256):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">{defs()}{body}</svg>'
-    out = os.path.join(DEST, name + '.png')
     with tempfile.NamedTemporaryFile('w', suffix='.svg', delete=False) as f:
         f.write(svg)
     try:
         subprocess.run(['resvg', '-w', str(size), '-h', str(size), f.name, out], check=True)
     finally:
         os.unlink(f.name)
+
+
+def render(name: str, body: str, size: int = 256) -> str:
+    out = os.path.join(DEST, name + '.png')
+    rasterize(body, out, size)
     return out
+
+
+# ---------------------------------------------------------------- acabado de pegatina (Lotería, corona y reacciones)
+# Borde blanco y sombra suave debajo (se leen sobre cualquier fondo), luz de arriba a la izquierda y sombra abajo a la
+# derecha (volumen), y todos encajados en la misma caja: los pequeños crecen y los que tocaban el borde ya no se cortan.
+
+SAFE = (10, 8, 246, 238)  # caja del dibujo, con sitio para el borde blanco y la sombra
+GROW = 1.12  # lo más que crece un dibujo pequeño
+FINISH = (
+    '<filter id="pegatina" x="-15%" y="-15%" width="130%" height="135%">'
+    '<feMorphology in="SourceAlpha" operator="dilate" radius="6" result="d"/>'
+    '<feFlood flood-color="#FFFFFF"/><feComposite in2="d" operator="in" result="w"/>'
+    '<feGaussianBlur in="d" stdDeviation="4"/><feOffset dy="6" result="sb"/>'
+    f'<feFlood flood-color="{OUT}" flood-opacity="0.3"/><feComposite in2="sb" operator="in" result="sh"/>'
+    '<feMerge><feMergeNode in="sh"/><feMergeNode in="w"/></feMerge></filter>'
+    '<filter id="silueta"><feFlood flood-color="#FFFFFF"/><feComposite in2="SourceAlpha" operator="in"/></filter>'
+    '<linearGradient id="luz" gradientUnits="userSpaceOnUse" x1="40" y1="30" x2="216" y2="236"><stop offset="0" stop-color="#FFFFFF"/>'
+    '<stop offset="0.5" stop-color="#808080"/><stop offset="1" stop-color="#000000"/></linearGradient>'
+)
+
+
+def acabado(body: str) -> str:
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = os.path.join(tmp, 'medida.png')
+        rasterize(body, probe)
+        x0, y0, x1, y1 = Image.open(probe).getchannel('A').point(lambda a: 255 if a > 40 else 0).getbbox()
+    k = min((SAFE[2] - SAFE[0]) / (x1 - x0), (SAFE[3] - SAFE[1]) / (y1 - y0), GROW)
+    fit = f'translate({(SAFE[0] + SAFE[2]) / 2} {(SAFE[1] + SAFE[3]) / 2}) scale({k:.4f}) translate({-(x0 + x1) / 2} {-(y0 + y1) / 2})'
+    return (f'<defs>{FINISH}<g id="dib" transform="{fit}">{body}</g>'
+            '<mask id="sil" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><use href="#dib" filter="url(#silueta)"/></mask></defs>'
+            '<use href="#dib" filter="url(#pegatina)"/>'
+            '<g style="isolation:isolate"><use href="#dib"/>'
+            '<rect width="256" height="256" fill="url(#luz)" mask="url(#sil)" opacity="0.6" style="mix-blend-mode:soft-light"/></g>')
 
 
 def main():
     os.makedirs(DEST, exist_ok=True)
     made = []
     for i, (name, draw) in enumerate(LOTERIA, 1):
-        made.append(render(f'loteria-{i:02d}-{name}', draw()))
-    made.append(render('corona', corona()))
+        made.append(render(f'loteria-{i:02d}-{name}', acabado(draw())))
+    made.append(render('corona', acabado(corona())))
+    made.append(render('aplauso', acabado(aplauso())))
     for name, draw, color in SELLOS:
         made.append(render(f'sello-{name}', draw(color)))
     made.append(render('pase-vip', pase_vip(), 512))
@@ -772,7 +917,7 @@ def main():
     made.append(render('icono-juego', icono_juego(), 512))
     for name, draw in INSIGNIAS:
         made.append(render(f'insignia-{name}', draw(), 512))
-    assert len(made) == 36 + 1 + 9 + 3 + len(INSIGNIAS), len(made)
+    assert len(made) == 36 + 2 + 20 + 3 + len(INSIGNIAS), len(made)
     print(f'{len(made)} dibujos en {DEST}')
     if len(sys.argv) > 1:  # hoja de muestra: grande sobre el color de una casilla y pequeña como en un móvil
         from PIL import Image

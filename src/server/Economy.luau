@@ -194,7 +194,8 @@ end
 
 function Economy.gamePlayed(player: Player, modeKey: string): (number, number, boolean)
 	local coins, xp, up = Economy.reward(player, Catalog.PLAY_COINS, Catalog.PLAY_XP, "Partida")
-	local games, all = 0, false
+	local games, all, gift = 0, false, false
+	local year = Catalog.christmasYear()
 	Profiles.update(player, function(d)
 		d.stats.games += 1
 		d.stats.modes[modeKey] = (d.stats.modes[modeKey] or 0) + 1
@@ -202,7 +203,23 @@ function Economy.gamePlayed(player: Player, modeKey: string): (number, number, b
 		for _, key in Bingo.ORDER do
 			all = all and (d.stats.modes[key] or 0) > 0
 		end
+		-- en Navidad, cada partida cuenta para el cartón y el marcador de Navidad (se quedan para siempre)
+		if year then
+			if d.xmas.year ~= year then
+				d.xmas = { year = year, games = 0 }
+			end
+			d.xmas.games += 1
+			for _, item in Catalog.ITEMS do
+				if item.event == "xmas" and d.xmas.games >= Catalog.XMAS_GAMES and not d.owned[item.id] then
+					d.owned[item.id] = true
+					gift = true
+				end
+			end
+		end
 	end)
+	if gift then
+		notify(player, "¡Regalo de Navidad! Ya tienes el cartón y el marcador de Navidad: póntelos en la TIENDA")
+	end
 	if games == 1 or games == 2 then
 		Analytics.onboarding(player, if games == 1 then 4 else 6)
 	end

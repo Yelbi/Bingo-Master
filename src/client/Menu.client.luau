@@ -219,6 +219,7 @@ end
 
 local busy = false
 local holders = {} -- las tarjetas, en orden, para la animación de entrada
+local recTags: { [string]: TextLabel } = {} -- RECOMENDADO de cada tarjeta (solo se ve en una: refreshRecommended)
 local function lobbyCard(info, x: number, y: number, w: number, h: number, big: boolean)
 	local color = Color3.fromHex(info.color)
 	-- el soporte lleva la tarjeta y su sombra: es lo que entra animado; la tarjeta crece un poco al pasar por encima
@@ -259,11 +260,15 @@ local function lobbyCard(info, x: number, y: number, w: number, h: number, big: 
 	playersPill(folder, card, {
 		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, if compact then -10 else -14), Size = UDim2.fromOffset(0, if compact then 24 else 28),
 	})
+	local turboW = if compact then 62 else 70
+	recTags[info.key] = Ui.label({
+		Text = "RECOMENDADO", TextSize = if big then (if compact then 12 else 14) else (if compact then 11 else 12), TextColor3 = C.ink,
+		BackgroundTransparency = 0, BackgroundColor3 = C.lime, AnchorPoint = Vector2.new(1, 0),
+		Position = if big then UDim2.new(1, -16, 0, y0 + 2) else UDim2.new(1, -12 - turboW - 8, 0, y0),
+		Size = if big then UDim2.fromOffset(if compact then 104 else 122, if compact then 22 else 26) else UDim2.fromOffset(if compact then 92 else 104, if compact then 18 else 20),
+		Visible = big, Parent = card,
+	}, { Ui.round() })
 	if big then
-		Ui.label({
-			Text = "RECOMENDADO", TextSize = if compact then 12 else 14, TextColor3 = C.ink, BackgroundTransparency = 0, BackgroundColor3 = C.gold,
-			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, y0 + 2), Size = UDim2.fromOffset(if compact then 104 else 122, if compact then 22 else 26), Parent = card,
-		}, { Ui.round() })
 		-- los cuatro modos en arco alrededor de una bola sorpresa
 		local cy = if compact then 0.56 else 0.55
 		local size = if compact then 46 else 62
@@ -297,7 +302,7 @@ local function lobbyCard(info, x: number, y: number, w: number, h: number, big: 
 	else
 		Ui.label({
 			Text = "TURBO", TextSize = if compact then 11 else 12, TextColor3 = C.ink, BackgroundTransparency = 0, BackgroundColor3 = C.gold,
-			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, y0), Size = UDim2.fromOffset(if compact then 62 else 70, if compact then 18 else 20), Parent = card,
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, y0), Size = UDim2.fromOffset(turboW, if compact then 18 else 20), Parent = card,
 		}, { Ui.round() })
 		-- cartoncito de muestra, algo girado, con una bola del modo delante
 		local pw = if m.cols > 5 then (if compact then 90 else 96) else (if compact then 64 else 80)
@@ -334,6 +339,32 @@ for i = 2, #Bingo.LOBBIES do
 	local k = i - 2
 	lobbyCard(Bingo.LOBBIES[i], X0 + BIG_W + GAP + (k % 2) * (SMALL_W + GAP), CARDS_Y + (k // 2) * (SMALL_H + GAP), SMALL_W, SMALL_H, false)
 end
+
+-- RECOMENDADO va al lobby con más gente: con pocos jugadores, mejor todos juntos. Sin nadie (o empate), el principal.
+local function refreshRecommended()
+	local best, bestN = Bingo.LOBBIES[1].key, 0
+	for _, info in Bingo.LOBBIES do
+		local n = state:WaitForChild(info.key):GetAttribute("Players") or 0
+		if n > bestN then
+			best, bestN = info.key, n
+		end
+	end
+	for key, tag in recTags do
+		if tag.Visible ~= (key == best) and key == best then
+			Ui.pop(tag, 0, 0.6)
+		end
+		tag.Visible = key == best
+	end
+end
+refreshRecommended()
+task.spawn(function()
+	while true do
+		task.wait(2)
+		if gui.Enabled then
+			refreshRecommended()
+		end
+	end
+end)
 
 -- Tienda, misiones, ranking, ajustes e invitar amigos
 local DOCK_W, DOCK_H = if compact then 140 else 156, if compact then 42 else 48

@@ -44,6 +44,7 @@ local function template()
 		found = {}, -- bolas doradas encontradas esta semana ("g1", "g2"…: el número de su sitio, ver World)
 		goldWeek = 0, -- semana de esas bolas: cada lunes cambian de sitio y se pueden buscar otra vez
 		badges = {}, -- insignias ya dadas (clave de Catalog.BADGES = true)
+		xmas = { year = 0, games = 0 }, -- partidas jugadas en la Navidad de ese año (premio: Catalog.XMAS_GAMES)
 	}
 end
 

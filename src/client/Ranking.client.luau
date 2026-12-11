@@ -130,7 +130,7 @@ local function row(rank: number, entry, me: boolean, amount: number)
 		Position = UDim2.fromOffset(8, 6), Size = UDim2.fromOffset(54, 32), Parent = r,
 	})
 	Ui.label({
-		Text = entry.name, FontFace = F.bodyBold, TextSize = 19, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = entry.name, AutoLocalize = false, FontFace = F.bodyBold, TextSize = 19, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 		Position = UDim2.fromOffset(76, 0), Size = UDim2.new(1, -260, 1, 0), Parent = r,
 	})
 	local coins = Ui.new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 0), Size = UDim2.fromOffset(170, 44), BackgroundTransparency = 1, Parent = r }, {
@@ -168,6 +168,7 @@ local function render()
 		local entry = top[rank]
 		local me = entry ~= nil and entry.id == player.UserId
 		spot.name.Text = if entry then entry.name else "Libre"
+		spot.name.AutoLocalize = entry == nil -- los nombres no se traducen
 		spot.name.TextColor3 = if me then C.lime elseif entry then C.text else C.dim
 		spot.coin.Visible = entry ~= nil
 		spot.amount.Text = if entry then Ui.num(if me then myCoins else entry.coins) else ""

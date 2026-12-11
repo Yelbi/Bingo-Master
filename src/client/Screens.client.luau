@@ -115,6 +115,7 @@ local function render(screen)
 				elseif playing then s .. ". " .. Bingo.stageName(mode, s, figures[s])
 				else s .. ". " .. (st.label or st.name)
 			local names = winners[s] or {}
+			row.status.AutoLocalize = #names == 0 -- los nombres no se traducen
 			if #names > 0 then
 				row.status.Text = table.concat(names, ", ")
 				row.status.TextColor3 = C.gold

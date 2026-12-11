@@ -1,11 +1,12 @@
 -- Ventana LOBBIES (botón dorado del HUD y de la barra lateral): todos los lobbies con lo que pasa en cada uno
 -- ahora mismo (partida, cuenta atrás, jugadores y cuántos son amigos tuyos) y un botón para ir, con la cortina del
--- viaje delante. Arriba, INVITAR abre la ventana de Roblox para invitar amigos.
+-- viaje delante. Arriba, INVITAR abre la ventana de Roblox para invitar amigos y SERVIDOR PRIVADO, la de comprar uno.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
+local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
 local Audio = require(script.Parent.Audio)
 local C, F = Ui.C, Ui.F
@@ -36,6 +37,21 @@ Ui.label({ Text = "INVITAR", TextSize = if compact then 16 else 18, AutomaticSiz
 inviteBtn.Activated:Connect(function()
 	Audio.play("click")
 	Ui.invite()
+end)
+-- y a su izquierda, el servidor privado: un lobby solo para ti y tus amigos (lo vende Roblox, cada mes)
+local privateBtn = Ui.button({
+	Text = "", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BW - 72 - (if compact then 132 else 150) - 10, -64),
+	Size = UDim2.fromOffset(if compact then 170 else 250, 44), Parent = body,
+})
+Ui.surface(privateBtn, C.cyan, Color3.fromHex("#2C3C90"), Color3.fromHex("#151D50"), 12)
+-- el texto va en una etiqueta aparte: el degradado del botón también oscurecería su propio texto (igual que en INVITAR)
+Ui.label({
+	Text = if compact then "SERVIDOR PRIVADO" else "SERVIDOR PRIVADO · R$ " .. Catalog.PRIVATE_SERVER_ROBUX, TextSize = if compact then 14 else 16,
+	TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = privateBtn,
+})
+privateBtn.Activated:Connect(function()
+	Audio.play("click")
+	Ui.privateServer()
 end)
 
 local rows: { () -> () } = {}

@@ -513,7 +513,7 @@ function Ui.image(image: string, scale: number, props: { [string]: any }?): Imag
 end
 
 -- La corona: en la tarjeta VIP, sobre el primero del ranking y en la carta La Corona de la Lotería.
-Ui.CROWN = "rbxassetid://94054525971334"
+Ui.CROWN = "rbxassetid://137777851381501"
 
 -- Cambia el color de un icono ya dibujado.
 function Ui.tintIcon(holder: Instance, color: Color3)
@@ -586,6 +586,17 @@ function Ui.invite()
 		pcall(SocialService.PromptGameInvite, SocialService, player)
 	else
 		Ui.toast("Ahora mismo no se pueden mandar invitaciones", Ui.C.sub)
+	end
+end
+
+-- La ventana de Roblox para comprar un servidor privado del juego (para jugar solo con amigos; Roblox decide si
+-- se puede y cobra cada mes).
+function Ui.privateServer()
+	local ok = pcall(function()
+		game:GetService("MarketplaceService"):PromptVIPServerPurchase(player)
+	end)
+	if not ok then
+		Ui.toast("Ahora mismo no se puede comprar un servidor privado", Ui.C.sub)
 	end
 end
 
