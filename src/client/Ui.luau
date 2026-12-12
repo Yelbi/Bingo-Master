@@ -423,9 +423,10 @@ local ICONS = {
 		piece(h, 0.5, 0.29, 0.58, 0.06, c, 0.5)
 		piece(h, 0.5, 0.71, 0.58, 0.06, c, 0.5)
 	end,
-	card = function(h, c, s) -- comodín: una carta con estrella
-		local f = outline(h, 0.5, 0.52, 0.56, 0.78, c, math.max(1.5, s * 0.08), 0.18, -12)
-		Ui.label({ Text = "★", FontFace = Ui.F.number, TextColor3 = c, TextSize = math.max(8, math.floor(s * 0.42)), Size = UDim2.fromScale(1, 1), Parent = f })
+	potion = function(h, c) -- potenciadores: un frasco con su tapón
+		piece(h, 0.5, 0.64, 0.68, 0.62, c, 0.5)
+		piece(h, 0.5, 0.28, 0.26, 0.3, c, 0.25)
+		piece(h, 0.5, 0.11, 0.38, 0.1, c, 0.5)
 	end,
 	note = function(h, c) -- música
 		piece(h, 0.36, 0.74, 0.36, 0.27, c, 0.5, -20)
@@ -523,6 +524,14 @@ end
 
 -- La corona: en la tarjeta VIP, sobre el primero del ranking y en la carta La Corona de la Lotería.
 Ui.CROWN = "rbxassetid://137777851381501"
+
+-- Los potenciadores (assets/dibujos.py, potenciador-*.png): en la tienda, en la ventana POTENCIADORES y en la partida.
+Ui.BOOSTS = {
+	hint = "rbxassetid://101752556176933", -- la pista: una lupa de aro turquesa
+	x2 = "rbxassetid://111376369118249", -- Monedas x2: dos monedas y un x2
+	friends = "rbxassetid://81920710041688", -- bonus de amigo: dos amigos y un corazón
+}
+Ui.HINT = Color3.fromHex("#2BB8CC") -- turquesa de la pista: el aro de la casilla en la partida, como en su dibujo
 
 -- Cambia el color de un icono ya dibujado.
 function Ui.tintIcon(holder: Instance, color: Color3)

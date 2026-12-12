@@ -1,6 +1,7 @@
 -- HUD de partida: a la izquierda, una columna con el lobby, la bola, las 3 etapas y los botones; a la derecha,
 -- hasta 6 cartones, lo más grandes que quepan.
--- Jugando solo hay tres botones (cantar, comodín y OCULTAR); entre partidas, en su sitio, los menús.
+-- Jugando solo hay tres botones (cantar, POTENCIADORES y OCULTAR); entre partidas, en su sitio, los menús.
+-- Con una pista activa (atributo Hint del jugador = la partida), el número que acaba de salir lleva un aro turquesa.
 -- Las marcas son locales; al cantar se mandan al servidor, que es quien decide.
 -- Se puede ocultar para ver el mundo (atributo Expanded del ScreenGui); se abre solo al empezar otra partida y al
 -- sentarse.
@@ -64,19 +65,20 @@ local L = if compact
 		socket = 96, ring = 90, ringT = 5, ball = 72, ballY = 84, name = 134, nameH = 16, nameSize = 13,
 		tray = 152, trayH = 28, recentSize = 22, gameH = 186,
 		stagePad = 5, stageRow = 28, stageGap = 3, dot = 18, stageName = 13, stageStatus = 11,
-		actPad = 7, claimH = 48, depth = 4, claimSize = 24, wildH = 32, wildSize = 13, hideH = 30, gap = 6, row = 38, text = 13,
+		actPad = 7, claimH = 48, depth = 4, claimSize = 24, boostH = 32, boostSize = 13, hideH = 30, gap = 6, row = 38, text = 13,
 	}
 	else {
 		lobby = 9, lobbyH = 20, lobbySize = 17, sub = 29, subH = 16, subSize = 13,
 		socket = 146, ring = 138, ringT = 6, ball = 112, ballY = 123, name = 200, nameH = 22, nameSize = 18,
 		tray = 228, trayH = 42, recentSize = 32, gameH = 280,
 		stagePad = 8, stageRow = 36, stageGap = 4, dot = 24, stageName = 15, stageStatus = 12,
-		actPad = 10, claimH = 76, depth = 5, claimSize = 32, wildH = 44, wildSize = 16, hideH = 40, gap = 8, row = 48, text = 15,
+		actPad = 10, claimH = 76, depth = 5, claimSize = 32, boostH = 44, boostSize = 16, hideH = 40, gap = 8, row = 48, text = 15,
 	}
 local STAGES_H = 2 * L.stagePad + 3 * L.stageRow + 2 * L.stageGap
 local ACT_Y = LEFT_TOP + L.gameH + SEP + STAGES_H + SEP
 local ACT_H = BOTTOM - ACT_Y
 local DEPTH = if compact then 2 else 3 -- grosor de las casillas del cartón (se hunden al marcarlas)
+local RING = if compact then 2 else 3 -- aro de una casilla: dorado si completa la etapa, turquesa con la pista (uno más)
 
 -- Estado del lobby (copiado de los atributos del servidor)
 local folder: Folder? = nil
@@ -99,13 +101,12 @@ local outlines: { UIStroke } = {} -- borde fino de cada cartón (se ve en el má
 -- le falta al más avanzado (math.huge = sin pista: no hay partida o alguien ya cantó la etapa).
 local left: { number } = {}
 local best = math.huge
--- Del perfil: aspecto de la tienda, ajustes y potenciadores
+-- Del perfil: aspecto de la tienda y ajustes
 local profile = nil
 local theme, dauber = Looks.card(nil), Looks.dauber(nil)
 local shownLook = nil
 local pickedCards: number? = nil -- lo que acabas de elegir, hasta que llega en el perfil
-local wild = nil -- { game, card, n }: el comodín usado en esta partida
-local choosingWild = false
+local hintOn = false -- la pista está activa en esta partida (paintCells)
 local expanded = true
 local summary = nil -- lo ganado en la última partida (Remotes.Summary)
 
@@ -326,7 +327,7 @@ for s = 1, 3 do
 	}
 end
 
--- Izquierda, abajo: los botones. Jugando, solo cantar, el comodín y OCULTAR, grandes; entre partidas, en su
+-- Izquierda, abajo: los botones. Jugando, solo cantar, POTENCIADORES y OCULTAR, grandes; entre partidas, en su
 -- sitio, los menús (LOBBIES, tienda, misiones, ranking y ajustes) y OCULTAR.
 local actionPanel = panel(M, ACT_Y, SIDE, ACT_H)
 local function group(visible: boolean): Frame -- centrado, para que su rebote al aparecer crezca desde el centro
@@ -377,19 +378,19 @@ local claimShine = Ui.shine(claimBtn, 1.6)
 claimShine.Position, claimShine.Size = UDim2.fromOffset(-8, -10), UDim2.new(1, 16, 1, 20) -- el destello cruza el botón entero, sin el margen del texto
 claimShine.Visible = false
 local claimReady = false
--- Comodín: una carta dibujada y el texto
-local wildBtn = Ui.button({
-	Text = "", BackgroundColor3 = C.panel, Position = UDim2.fromOffset(PAD_SIDE, claimY + L.claimH + L.depth + L.gap + 2), Size = UDim2.fromOffset(INNER, L.wildH),
+-- POTENCIADORES: la lupa de la pista y el texto; abre su ventana (Boosts.client)
+local boostBtn = Ui.button({
+	Text = "", BackgroundColor3 = C.panel, Position = UDim2.fromOffset(PAD_SIDE, claimY + L.claimH + L.depth + L.gap + 2), Size = UDim2.fromOffset(INNER, L.boostH),
 	Parent = playGroup,
-}, { Ui.corner(10), Ui.stroke(C.gold, 1.5, 0.45) })
-local wildRow = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = wildBtn }, {
+}, { Ui.corner(10), Ui.stroke(Ui.HINT, 1.5, 0.45) })
+local boostRow = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = boostBtn }, {
 	Ui.new("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder,
 	}),
 })
-local wildIcon = Ui.icon("card", L.wildSize + 4, C.gold, { LayoutOrder = 1, Parent = wildRow })
-local wildText = Ui.label({ Text = "", TextSize = L.wildSize, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = wildRow })
+Ui.image(Ui.BOOSTS.hint, 1, { Size = UDim2.fromOffset(L.boostSize + 12, L.boostSize + 12), LayoutOrder = 1, Parent = boostRow })
+local boostText = Ui.label({ Text = "POTENCIADORES", TextSize = L.boostSize, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = boostRow })
 hideButton({ Position = UDim2.fromOffset(PAD_SIDE, ACT_H - L.actPad - L.hideH), Size = UDim2.fromOffset(INNER, L.hideH), Parent = playGroup }, INNER)
 -- entre partidas: los menús en dos columnas, con OCULTAR en el último hueco
 local MENU_CELL = (INNER - L.gap) / 2
@@ -594,10 +595,6 @@ local function chosenCards(): number
 	return pickedCards or (if typeof(saved) == "number" then saved else Bingo.DEFAULT_CARDS)
 end
 
-local function isWild(i: number, v: number): boolean
-	return wild ~= nil and wild.game == cardsGame and wild.card == i and wild.n == v
-end
-
 local function canClaim(): boolean
 	if phase ~= "playing" or not cardsMode or cardsGame ~= gameId then
 		return false
@@ -616,7 +613,6 @@ local function paintCell(i: number, idx: number)
 	if v == 0 then
 		return -- libre o vacía: su aspecto se pone al crearla
 	end
-	local joker = isWild(i, v)
 	local marked = marks[i][v] == true
 	-- a falta de una, aro dorado en las casillas que completarían la etapa (marcarlas lo sigues haciendo tú)
 	local completes = false
@@ -625,24 +621,21 @@ local function paintCell(i: number, idx: number)
 		completes = Bingo.isComplete(cardsMode, stage, figures[stage], cards[i], marks[i])
 		marks[i][v] = nil
 	end
-	c.stroke.Transparency = if joker then 0 elseif completes then 0.15 else 1
+	-- con la pista, aro turquesa en el número que acaba de salir mientras no lo marques (entra con un pulso suave)
+	local hinted = hintOn and not marked and v == drawnList[#drawnList]
+	c.stroke.Color = if hinted then Ui.HINT else C.gold
+	c.stroke.Thickness = if hinted then RING + 1 else RING
+	c.stroke.Transparency = if hinted then 0 elseif completes then 0.15 else 1
+	if hinted and not c.hinted and not settingOn("calm", false) then
+		c.stroke.Thickness = RING + 6
+		Ui.tween(c.stroke, { Thickness = RING + 1 }, 0.6, Enum.EasingStyle.Quad)
+	end
+	c.hinted = hinted
 	c.stamp.Visible = marked
 	c.button:SetAttribute("Marked", marked)
 	c.text.TextColor3 = if marked then Looks.markText(dauber, theme.ink) else theme.ink
 	-- marcada, la casilla se hunde (la cara baja hasta tapar su grosor)
 	c.face.Position = UDim2.fromOffset(0, if marked then DEPTH else 0)
-	if joker and not c.joker then
-		c.joker = Ui.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.88, 0.12), Size = UDim2.fromScale(0.44, 0.44),
-			BackgroundColor3 = C.gold, ZIndex = 3, Parent = c.face,
-		}, { Ui.round(), Ui.stroke(C.ink, 1, 0.4) })
-		Ui.icon("card", if compact then 12 else 15, C.ink, {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.78, 0.78), Parent = c.joker,
-		})
-	end
-	if c.joker then
-		c.joker.Visible = joker
-	end
 end
 
 -- Pinta los cartones con una pista discreta de lo que falta para la etapa en juego (contando tus marcas): la
@@ -651,6 +644,7 @@ end
 local shownBest = math.huge
 local function paintCells()
 	local live = phase == "playing" and #(winners[stage] or {}) == 0
+	hintOn = phase == "playing" and gameId ~= nil and cardsGame == gameId and player:GetAttribute("Hint") == gameId
 	table.clear(left)
 	best = math.huge
 	if live and cardsMode and cardsGame == gameId then
@@ -696,21 +690,10 @@ local function refreshClaim()
 	showBtn.BackgroundColor3 = if ready then C.gold else C.lime
 end
 
-local function refreshWild()
-	local count = profile and profile.wild or 0
-	local playing = phase == "playing" and cardsGame == gameId
-	local text, back, color
-	if choosingWild then
-		text, back, color = "TOCA UN NÚMERO…", C.gold, C.ink
-	elseif wild and wild.game == gameId then
-		text, back, color = "COMODÍN USADO", C.panelDark, C.dim
-	elseif count == 0 then
-		text, back, color = if compact then "COMODINES" else "CONSEGUIR COMODINES", C.panel, C.sub
-	else
-		text, back, color = "COMODÍN · " .. count, if playing then C.panel else C.panelDark, if playing then C.gold else C.dim
-	end
-	wildText.Text, wildText.TextColor3, wildBtn.BackgroundColor3 = text, color, back
-	Ui.tintIcon(wildIcon, color)
+-- El botón de los potenciadores dice si la pista está activa en esta partida (paintCells lo calcula).
+local function refreshBoost()
+	boostText.Text = if hintOn then "PISTA ACTIVA" else "POTENCIADORES"
+	boostText.TextColor3 = if hintOn then Ui.HINT else C.text
 end
 
 -- El sello cae sobre la casilla con una onda del color del marcador.
@@ -720,33 +703,6 @@ end
 
 local function toggle(i: number, idx: number)
 	local v = cells[i][idx].value
-	if choosingWild then
-		choosingWild = false
-		refreshWild()
-		if v == 0 or phase ~= "playing" or cardsGame ~= gameId then
-			return
-		elseif drawnSet[v] then
-			Audio.play("error")
-			Ui.toast("Ese número ya salió: márcalo sin comodín", C.sub)
-			return
-		end
-		local ok, message = Remotes.UseWild:InvokeServer(i, idx)
-		if ok then
-			wild = { game = cardsGame, card = i, n = v }
-			marks[i][v] = true
-			Audio.play("win")
-			paintCells() -- lo que falta cambia en todos los cartones
-			stampIn(cells[i][idx])
-			refreshClaim()
-			refreshWild()
-		else
-			Audio.play("error")
-			if message then
-				Ui.toast(message, C.sub)
-			end
-		end
-		return
-	end
 	-- solo se marca lo que ya salió, y lo marcado se queda marcado (no hay nada que desmarcar)
 	if v == 0 or not drawnSet[v] or phase ~= "playing" or cardsGame ~= gameId or marks[i][v] then
 		return
@@ -780,21 +736,9 @@ claimBtn.Activated:Connect(function()
 	end
 end)
 
-wildBtn.Activated:Connect(function()
+boostBtn.Activated:Connect(function()
 	Audio.play("click")
-	if choosingWild then
-		choosingWild = false
-	elseif wild and wild.game == gameId then
-		Ui.toast("Solo se puede usar un comodín por partida", C.sub)
-	elseif (profile and profile.wild or 0) == 0 then
-		Ui.open("Shop")
-	elseif phase ~= "playing" or cardsGame ~= gameId then
-		Ui.toast("El comodín se usa durante la partida", C.sub)
-	else
-		choosingWild = true
-		Ui.toast("Toca en tu cartón un número que todavía no haya salido", C.gold)
-	end
-	refreshWild()
+	Ui.open("Boosts")
 end)
 
 -- Coloca los cartones con el tema y el marcador equipados, eligiendo cuántos van por fila
@@ -993,7 +937,7 @@ local function buildCards()
 			if icon then -- en la Lotería, el dibujo; marcada, el sello asoma alrededor
 				Ui.image(icon, 0.7, { ZIndex = 2, Parent = face })
 			end
-			local stroke = Ui.stroke(C.gold, if compact then 2 else 3, 1) -- el comodín, o la casilla que te falta
+			local stroke = Ui.stroke(C.gold, RING, 1) -- la casilla que te falta o, con la pista, el último número
 			stroke.Parent = button
 			cells[i][idx] = { button = button, face = face, stamp = stamp, text = text, stroke = stroke, value = value }
 			button.Activated:Connect(function()
@@ -1246,7 +1190,7 @@ local function render()
 	renderBar()
 	paintCells()
 	refreshClaim()
-	refreshWild()
+	refreshBoost()
 end
 
 local function setExpanded(on: boolean)
@@ -1260,10 +1204,6 @@ local function setExpanded(on: boolean)
 	main.Visible = on
 	bar.Visible = not on
 	sideDock.Visible = not on
-	if not on then
-		choosingWild = false
-		refreshWild()
-	end
 	gui:SetAttribute("Expanded", on)
 end
 for _, b in hideButtons do
@@ -1327,7 +1267,6 @@ local function sync(changed: string?)
 	stage, winners = newStage, newWinners
 	if changed == "Phase" and phase == "playing" then
 		-- empieza una partida: se abren los cartones
-		choosingWild = false
 		if not expanded then
 			setExpanded(true)
 		end
@@ -1411,7 +1350,7 @@ local function bind()
 	end
 end
 
--- Perfil: tema del cartón y marcador (se reconstruyen si cambian), ajustes, cartones elegidos y comodines.
+-- Perfil: tema del cartón y marcador (se reconstruyen si cambian), ajustes y cartones elegidos.
 Ui.onProfile(function(p)
 	profile = p
 	if pickedCards and p.settings and p.settings.cards == pickedCards then
@@ -1425,7 +1364,6 @@ Ui.onProfile(function(p)
 	end
 	paintCells()
 	refreshClaim()
-	refreshWild()
 	renderOverlay()
 end)
 player:GetAttributeChangedSignal("Vote"):Connect(renderOverlay)
@@ -1526,6 +1464,10 @@ end)
 
 player:GetAttributeChangedSignal("Lobby"):Connect(bind)
 player:GetAttributeChangedSignal("Cards"):Connect(buildCards)
+player:GetAttributeChangedSignal("Hint"):Connect(function()
+	paintCells()
+	refreshBoost()
+end)
 bind()
 buildCards()
 

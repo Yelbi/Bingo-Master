@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
 local Audio = require(script.Parent.Audio)
+local Looks = require(script.Parent.Looks)
 local C, F = Ui.C, Ui.F
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -182,6 +183,37 @@ local function missionRow(index: number, m, def)
 	end
 end
 
+-- Al final de la lista: las misiones cumplidas de siempre y el próximo título que dan (Catalog, earn = "missions").
+local function titleRow(p)
+	local done = p.stats and p.stats.missions or 0
+	local nextTitle = nil
+	for _, item in Catalog.ITEMS do
+		if item.earn == "missions" and not (p.owned and p.owned[item.id]) and (not nextTitle or item.goal < nextTitle.goal) then
+			nextTitle = item
+		end
+	end
+	local row = Ui.new("Frame", { LayoutOrder = 100, Size = UDim2.new(1, 0, 0, ROW_H), Parent = list })
+	Ui.tile(row, nil, 12)
+	row.BackgroundTransparency = 0.35
+	Ui.label({
+		Text = "TÍTULOS POR MISIONES", TextSize = 15, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(18, 6), Size = UDim2.fromOffset(300, 20), Parent = row,
+	})
+	Ui.label({
+		Text = if nextTitle then "Llevas " .. Ui.num(done) .. " de " .. nextTitle.goal .. " misiones cumplidas" else "¡Tienes todos los títulos de misiones!",
+		FontFace = F.bodyBold, TextSize = if compact then 16 else 18, TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(18, ROW_H - 34), Size = UDim2.fromOffset(BW - 420, 26), Parent = row,
+	})
+	if nextTitle then
+		local slot = Ui.new("Frame", {
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, 0), Size = UDim2.fromOffset(10, 26), AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundTransparency = 1, Parent = row,
+		})
+		local tag = Looks.title(nextTitle, slot, if compact then 22 else 26)
+		tag.AnchorPoint, tag.Position = Vector2.zero, UDim2.new()
+	end
+end
+
 local function render()
 	if not gui.Enabled then
 		return
@@ -210,6 +242,7 @@ local function render()
 			LayoutOrder = 99, Size = UDim2.new(1, 0, 0, 24), Parent = list,
 		})
 	end
+	titleRow(p)
 end
 
 gui:GetPropertyChangedSignal("Enabled"):Connect(function()

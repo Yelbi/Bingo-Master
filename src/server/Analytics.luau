@@ -1,7 +1,7 @@
 -- Analítica con AnalyticsService (Creator Hub → tu juego → Analítica). Solo envía desde el servidor del juego
 -- publicado: en Studio las llamadas no hacen nada.
 --
---   Economía: monedas, gemas y comodines que se ganan o se gastan, con el saldo después.
+--   Economía: monedas, gemas y pistas que se ganan o se gastan, con el saldo después.
 --   Bienvenida (una vez por jugador nuevo): 1 entra al juego, 2 entra a un lobby, 3 termina el tutorial,
 --     4 juega su primera partida, 5 gana su primera etapa, 6 juega su segunda partida.
 --   Embudo «Partida» (cada partida de cada jugador): 1 empieza con cartones, 2 la juega hasta el final.

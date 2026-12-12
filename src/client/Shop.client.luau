@@ -1,5 +1,5 @@
--- Tienda (diseño 2o): marcadores, cartones y mascotas agrupados por rango (Catalog.RARITIES), con monedas o gemas;
--- potenciadores, pases y los legendarios con Robux. Lo que se puede comprar lo decide el servidor (Economy).
+-- Tienda (diseño 2o): marcadores, cartones, mascotas y títulos agrupados por rango (Catalog.RARITIES), con monedas o
+-- gemas; potenciadores, pases y los legendarios con Robux. Lo que se puede comprar lo decide el servidor (Economy).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,7 +23,7 @@ local BW, BH = body.Size.X.Offset, body.Size.Y.Offset
 
 local TABS = {
 	{ key = "dauber", name = "MARCADORES" }, { key = "card", name = "CARTONES" }, { key = "pet", name = "MASCOTAS" },
-	{ key = "boost", name = "POTENCIADORES" }, { key = "vip", name = "VIP" },
+	{ key = "title", name = "TÍTULOS" }, { key = "boost", name = "POTENCIADORES" }, { key = "vip", name = "VIP" },
 }
 local tab = "dauber"
 local tabButtons = {}
@@ -83,7 +83,7 @@ local function priceButton(parent: Instance, x: number, y: number, w: number, te
 	return b
 end
 
-local render, show, openPreview
+local render, show, openPreview, titleStage
 
 local CARD_W, CARD_H = 200, 248
 local rows = 0 -- orden de lo que se va añadiendo a la lista
@@ -144,19 +144,26 @@ local function petView(item, parent: Instance, position: UDim2, size: UDim2)
 	end
 end
 
--- El botón de un objeto, en su tarjeta y en la vista previa: precio, USAR, EN USO (y QUITAR en la mascota puesta),
--- SOLO VIP, R$, si es de un evento cuántas partidas lleva y, si es de nivel, en qué nivel se gana.
+-- El botón de un objeto, en su tarjeta y en la vista previa: precio, USAR, EN USO (y QUITAR en la mascota o el título
+-- puestos), SOLO VIP, R$ y, si se gana jugando, cuánto falta (partidas de Navidad, misiones) o en qué nivel.
 local function itemButton(item, p, parent: Instance, x: number, y: number, w: number)
 	local owned = owns(item, p)
 	local equipped = p.equipped and p.equipped[item.kind] == item.id
+	local removable = item.kind == "pet" or item.kind == "title" -- se puede ir sin nada puesto
+	local earned = (item.event or item.level or item.earn) and not owned -- se gana jugando: aquí solo se ve cuánto falta
 	local button
-	if item.event and not owned then -- de un evento: se gana jugando (Economy.gamePlayed), aquí solo se ve cuánto falta
+	if earned and item.event then -- Economy.gamePlayed
 		local year = Catalog.christmasYear()
 		local games = if p.xmas and p.xmas.year == year then p.xmas.games or 0 else 0
 		button = priceButton(parent, x, y, w, math.min(games, Catalog.XMAS_GAMES) .. " / " .. Catalog.XMAS_GAMES, C.panelDark, nil, false)
-	elseif item.level and not owned then -- premio de nivel (Economy le da a cada uno el suyo al llegar)
-		button = priceButton(parent, x, y, w, "NIVEL " .. item.level, C.panelDark, nil, false)
-	elseif equipped and item.kind == "pet" then -- la mascota puesta se puede quitar: ir sin mascota
+	elseif earned and item.earn == "missions" then -- Economy.claimMission
+		local done = p.stats and p.stats.missions or 0
+		button = priceButton(parent, x, y, w, math.min(done, item.goal) .. " / " .. item.goal .. " MISIONES", C.panelDark, nil, false)
+	elseif earned and item.earn == "golden" then -- las bolas doradas de la plaza
+		button = priceButton(parent, x, y, w, "BOLAS DORADAS", C.panelDark, nil, false)
+	elseif earned then -- premio de nivel (Economy le da a cada uno el suyo al llegar)
+		button = priceButton(parent, x, y, w, "NIVEL " .. (item.level or item.goal), C.panelDark, nil, false)
+	elseif equipped and removable then -- la mascota o el título puestos se pueden quitar
 		priceButton(parent, x, y, w - 80, "EN USO", C.panelDark, nil, false)
 		button = priceButton(parent, x + w - 74, y, 74, "QUITAR", C.sub)
 	elseif equipped then
@@ -173,11 +180,11 @@ local function itemButton(item, p, parent: Instance, x: number, y: number, w: nu
 		button = priceButton(parent, x, y, w, "R$ " .. Catalog.PRODUCTS[item.robux].robux, ROBUX)
 	end
 	button.Activated:Connect(function()
-		if (item.event or item.level) and not owned then
+		if earned then
 			return
-		elseif equipped and item.kind == "pet" then
+		elseif equipped and removable then
 			Audio.play("click")
-			Remotes.Equip:InvokeServer("")
+			Remotes.Equip:InvokeServer("", item.kind)
 		elseif equipped then
 			return
 		elseif owned then
@@ -200,10 +207,28 @@ local function itemButton(item, p, parent: Instance, x: number, y: number, w: nu
 	end)
 end
 
+-- Un título como se ve sobre tu cabeza: tu nombre y, debajo, el título en su placa.
+local function titleSample(item, parent: Instance, nameSize: number, plate: number)
+	local holder = Ui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(10, nameSize + plate + 6),
+		AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Parent = parent,
+	}, {
+		Ui.new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+	Ui.label({
+		Text = player.DisplayName, AutoLocalize = false, FontFace = F.bodyBold, TextSize = nameSize, AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, nameSize), LayoutOrder = 1, Parent = holder,
+	})
+	local row = Ui.new("Frame", { Size = UDim2.fromOffset(10, plate), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, LayoutOrder = 2, Parent = holder })
+	local tag = Looks.title(item, row, plate)
+	tag.AnchorPoint, tag.Position = Vector2.zero, UDim2.new()
+	return holder
+end
+
 local function itemCard(item, order: number, p, parent: Instance)
 	local rank = Catalog.rarity[item.rarity]
 	local rankColor = Color3.fromHex(rank.color)
-	local accent = Color3.fromHex(if item.kind == "card" then item.cell else item.color)
+	local accent = if item.kind == "card" then Color3.fromHex(item.cell) elseif item.color then Color3.fromHex(item.color) else rankColor
 	local card = Ui.new("Frame", { LayoutOrder = order, Parent = parent })
 	Ui.tile(card, rankColor).Thickness = if rank.index >= 3 then 2 else 1.5 -- el borde lleva el color del rango
 	-- foco suave detrás del artículo
@@ -215,11 +240,13 @@ local function itemCard(item, order: number, p, parent: Instance)
 	local preview = Ui.new("Frame", { Position = UDim2.fromOffset(20, 44), Size = UDim2.fromOffset(160, 104), BackgroundTransparency = 1, Parent = card })
 	if item.kind == "pet" then
 		petView(item, card, UDim2.fromOffset(8, 36), UDim2.fromOffset(184, 112))
+	elseif item.kind == "title" then
+		titleSample(item, preview, 15, 26)
 	else
 		Looks.sample(item, preview)
 	end
 	local owned = owns(item, p)
-	local earned = (item.event or item.level) and not owned -- se gana jugando: lleva debajo del nombre cómo
+	local earned = (item.event or item.level or item.earn) and not owned -- se gana jugando: lleva debajo del nombre cómo
 	Ui.label({ Text = item.name, TextSize = 21, Position = UDim2.fromOffset(10, if earned then 144 else 150), Size = UDim2.fromOffset(180, 26), Parent = card })
 	-- etiquetas: el rango a la izquierda y NUEVO a la derecha
 	Ui.label({
@@ -234,7 +261,7 @@ local function itemCard(item, order: number, p, parent: Instance)
 	end
 	if earned then
 		Ui.label({
-			Text = if item.level then "Se gana en el nivel " .. item.level else "Juega " .. Catalog.XMAS_GAMES .. " partidas en Navidad",
+			Text = Catalog.earnText(item),
 			FontFace = F.bodyBold, TextSize = 13, TextColor3 = C.sub, Position = UDim2.fromOffset(10, 170), Size = UDim2.fromOffset(180, 16), Parent = card,
 		})
 	end
@@ -258,43 +285,108 @@ local function itemCard(item, order: number, p, parent: Instance)
 	end
 end
 
+-- Potenciadores: cada tarjeta con su dibujo. Lo que tienes se usa en la ventana POTENCIADORES (Boosts.client), que
+-- se abre desde la fila de arriba. x2gems = una carga de x2 por gemas (Remotes.Boost "buy"); friends = el bonus de amigo
+-- (no se compra: se invita).
 local BOOSTS = {
-	{ kind = "product", key = "coins2x", icon = "x2", color = C.gold },
-	{ kind = "product", key = "wild3", icon = "card", color = C.gold },
+	{ key = "hint3", image = Ui.BOOSTS.hint, color = Ui.HINT },
+	{ key = "coins2x", image = Ui.BOOSTS.x2, color = C.gold },
+	{ key = "x2gems", image = Ui.BOOSTS.x2, color = C.gold },
+	{ key = "friends", image = Ui.BOOSTS.friends, color = Color3.fromHex("#FF7AB6") },
 }
+local MINUTES = Catalog.X2_SECONDS // 60
 
 -- tarjetas anchas, dos por fila
-local BOOST_W, BOOST_H = math.floor((BW - 32 - 16 - 14) / 2), 206
+local BOOST_W, BOOST_H = math.floor((BW - 32 - 16 - 14) / 2), 212
+local PIC = 96
+
+local function plural(n: number, one: string, many: string): string
+	return n .. " " .. (if n == 1 then one else many)
+end
+
+-- Arriba: lo que ya tienes y el botón que abre POTENCIADORES.
+local function inventoryRow(p)
+	rows += 1
+	local row = Ui.new("Frame", { LayoutOrder = rows, Size = UDim2.new(1, -6, 0, 64), Parent = list })
+	Ui.tile(row, Ui.HINT, 14)
+	local line = Ui.new("Frame", { Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -200, 1, 0), BackgroundTransparency = 1, Parent = row }, {
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 14), SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	Ui.label({ Text = "TUS POTENCIADORES", TextSize = 22, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 64), LayoutOrder = 1, Parent = line })
+	local active = if (p.boost or 0) > 0 then " · x2 activo" else ""
+	Ui.label({
+		Text = plural(p.hint or 0, "pista", "pistas") .. " · " .. plural(p.x2 or 0, "carga de x2", "cargas de x2") .. active,
+		FontFace = F.bodyBold, TextSize = 17, TextColor3 = C.sub, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 64), LayoutOrder = 2, Parent = line,
+	})
+	local open = Ui.button({
+		Text = "VER Y USAR", TextSize = 19, BackgroundColor3 = Ui.HINT, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0),
+		Size = UDim2.fromOffset(170, 44), Parent = row,
+	}, { Ui.corner(10) })
+	open.Activated:Connect(function()
+		Audio.play("click")
+		Ui.open("Boosts")
+	end)
+end
 
 local function boostCard(b, order: number, p, parent: Instance)
-	local def = if b.kind == "pass" then Catalog.PASSES[b.key] else Catalog.PRODUCTS[b.key]
 	local card = Ui.new("Frame", { LayoutOrder = order, Parent = parent })
 	Ui.tile(card, b.color)
-	local badge = Ui.new("Frame", { Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(60, 60), BackgroundColor3 = b.color, Parent = card }, {
-		Ui.round(), Ui.stroke(Color3.new(1, 1, 1), 2, 0.6),
-		Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 175, 195)) }),
-	})
-	Ui.icon(b.icon, 36, C.ink, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = badge })
-	Ui.label({ Text = Ui.upper(def.name), TextSize = 24, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(92, 8), Size = UDim2.fromOffset(BOOST_W - 110, 56), Parent = card })
-	Ui.label({
-		Text = def.text, FontFace = F.body, TextSize = 16, TextColor3 = C.sub, TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-		Position = UDim2.fromOffset(16, 68), Size = UDim2.fromOffset(BOOST_W - 32, 48), Parent = card,
-	})
-	local status = ""
-	if b.key == "wild3" then
-		status = "Tienes " .. (p.wild or 0) .. (if p.wild == 1 then " comodín" else " comodines")
-	elseif b.key == "coins2x" and (p.boost or 0) > 0 then
-		status = "Activo: quedan " .. Ui.time(p.boost)
-	elseif b.kind == "pass" and b.key ~= "vip" and Ui.hasPass(p, b.key) then
-		status = "¡Ya lo tienes!"
+	Ui.image(b.image, 1, { AnchorPoint = Vector2.zero, Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(PIC, PIC), Parent = card })
+	local name, text, status = "", "", ""
+	local charges = plural(p.x2 or 0, "carga", "cargas")
+	-- sin el tiempo: la tienda no se redibuja cada segundo (el tiempo vivo está arriba y en POTENCIADORES)
+	local x2Status = (if (p.boost or 0) > 0 then "x2 activo · tienes " else "Tienes ") .. charges
+	if b.key == "hint3" then
+		local def = Catalog.PRODUCTS.hint3
+		name, text, status = Ui.upper(def.name), def.text, "Tienes " .. plural(p.hint or 0, "pista", "pistas")
+	elseif b.key == "coins2x" then
+		local def = Catalog.PRODUCTS.coins2x
+		name, text, status = "MONEDAS X2 · " .. Catalog.X2_CHARGES .. " CARGAS", def.text, x2Status
+	elseif b.key == "x2gems" then
+		name, status = "MONEDAS X2 · 1 CARGA", x2Status
+		text = "Una carga de " .. MINUTES .. " minutos de juego con el doble de monedas. Actívala cuando quieras."
+	else
+		local friends = player:GetAttribute("Friends") or 0
+		name = "BONUS DE AMIGO"
+		text = "+" .. math.round(Catalog.FRIEND_BONUS * 100) .. " % de monedas si juega en tu servidor alguien que es tu amigo en Roblox. Se suma al VIP."
+		status = if friends > 0 then "Activo: " .. plural(friends, "amigo tuyo juega aquí", "amigos tuyos juegan aquí") else ""
 	end
+	Ui.label({
+		Text = name, TextSize = 22, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(PIC + 26, 10), Size = UDim2.fromOffset(BOOST_W - PIC - 40, 30), Parent = card,
+	})
+	Ui.label({
+		Text = text, FontFace = F.body, TextSize = 16, TextColor3 = C.sub, TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+		Position = UDim2.fromOffset(PIC + 26, 42), Size = UDim2.fromOffset(BOOST_W - PIC - 40, 70), Parent = card,
+	})
 	Ui.label({ Text = status, FontFace = F.bodyBold, TextSize = 15, TextColor3 = C.lime, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(BOOST_W - 32, 20), Parent = card })
-	local owned = b.kind == "pass" and Ui.hasPass(p, b.key)
-	local button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, if owned then "COMPRADO" else "R$ " .. def.robux, if owned then C.panelDark else ROBUX, nil, not owned)
+	local button
+	if b.key == "x2gems" then
+		local enough = (p.gems or 0) >= Catalog.X2_GEMS
+		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, Ui.num(Catalog.X2_GEMS), if enough then C.lime else C.panelDark, "gem", enough)
+	elseif b.key == "friends" then
+		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, "INVITAR AMIGOS", C.cyan)
+	else
+		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, "R$ " .. Catalog.PRODUCTS[b.key].robux, ROBUX)
+	end
 	button.Activated:Connect(function()
-		if not owned then
-			buyRobux(b.kind, b.key)
+		if b.key == "friends" then
+			Audio.play("click")
+			Ui.invite()
+		elseif b.key == "x2gems" then
+			local ok, message = Remotes.Boost:InvokeServer("buy")
+			if ok then
+				Audio.play("win")
+				Ui.toast("¡Una carga de x2 más! Actívala en POTENCIADORES cuando quieras", C.lime)
+			else
+				Audio.play("error")
+				Ui.toast(message or "No se pudo comprar", C.sub)
+			end
+		else
+			buyRobux("product", b.key)
 		end
 	end)
 end
@@ -561,6 +653,17 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 end)
 
+-- El título en grande, como lo ven los demás: tu cara, tu nombre y el título debajo.
+function titleStage(item)
+	local face = Ui.new("ImageLabel", {
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.5, -24), Size = UDim2.fromOffset(math.floor(S * 0.3), math.floor(S * 0.3)),
+		BackgroundColor3 = C.panel, Image = "rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=150&h=150", Parent = stage,
+	}, { Ui.round(), Ui.stroke(Color3.fromHex(Catalog.rarity[item.rarity].color), 3, 0.2) })
+	local sample = titleSample(item, stage, 26, 46)
+	sample.AnchorPoint, sample.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0.5, -10)
+	Ui.pop(face, 0, 0.85)
+end
+
 -- Con cada cambio del perfil solo se rehace esto: el botón y su nota.
 local function fillButton(p)
 	for _, child in buttonRow:GetChildren() do
@@ -568,10 +671,10 @@ local function fillButton(p)
 	end
 	itemButton(viewing, p, buttonRow, 0, 0, INFO_W)
 	local note = ""
-	if viewing.event and not owns(viewing, p) then
-		note = "Se gana jugando " .. Catalog.XMAS_GAMES .. " partidas en Navidad."
-	elseif viewing.level and not owns(viewing, p) then
-		note = "Se gana al llegar al nivel " .. viewing.level .. "."
+	if (viewing.event or viewing.level or viewing.earn) and not owns(viewing, p) then
+		note = Catalog.earnText(viewing) .. "."
+	elseif viewing.kind == "title" then
+		note = "Se ve bajo tu nombre: sobre tu cabeza, en la pausa de ganadores y en el ranking."
 	elseif viewing.kind == "pet" and Catalog.rarity[viewing.rarity].index >= 4 then
 		note = "En el juego luce también sus efectos."
 	end
@@ -603,12 +706,15 @@ function openPreview(item)
 	emptyStage()
 	Ui.new("Frame", { -- foco suave del color del objeto
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(S * 0.8, S * 0.8),
-		BackgroundColor3 = Color3.fromHex(if item.kind == "card" then item.cell else item.color), BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = stage,
+		BackgroundColor3 = if item.kind == "card" then Color3.fromHex(item.cell) elseif item.color then Color3.fromHex(item.color) else color,
+		BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = stage,
 	}, { Ui.round() })
 	if item.kind == "dauber" then
 		cardStage(Looks.card(p), item, ORDER[item])
 	elseif item.kind == "card" then
 		cardStage(Looks.theme(item), Looks.dauber(p), ORDER[item])
+	elseif item.kind == "title" then
+		titleStage(item)
 	else
 		petStage(item)
 	end
@@ -663,6 +769,7 @@ function render()
 		b.TextColor3 = if key == tab then C.ink else C.sub
 	end
 	if tab == "boost" then
+		inventoryRow(p)
 		local grid = section(BOOST_W, BOOST_H)
 		for i, b in BOOSTS do
 			boostCard(b, i, p, grid)
@@ -728,6 +835,11 @@ gui:GetPropertyChangedSignal("Enabled"):Connect(function()
 	end
 end)
 Ui.onProfile(render)
+player:GetAttributeChangedSignal("Friends"):Connect(function()
+	if tab == "boost" then
+		render() -- la tarjeta del bonus de amigo dice si está activo
+	end
+end)
 
 -- Las mascotas de la tienda giran despacio, 30 veces por segundo: la de la vista previa o, si no está abierta, las que
 -- se ven en la lista.

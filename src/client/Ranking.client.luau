@@ -9,6 +9,7 @@ local HttpService = game:GetService("HttpService")
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
 local Audio = require(script.Parent.Audio)
+local Looks = require(script.Parent.Looks)
 local C, F = Ui.C, Ui.F
 
 local player = Players.LocalPlayer
@@ -81,7 +82,12 @@ for _, slot in SLOTS do
 		Text = "", FontFace = F.bodyBold, TextSize = if compact then 14 else 16, TextTruncate = Enum.TextTruncate.AtEnd,
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1 - slot.h, -4), Size = UDim2.new(1, 0, 0, 20), Parent = col,
 	})
-	spots[slot.rank] = { avatar = avatar, empty = empty, name = name, amount = amountText, coin = amount, userId = nil }
+	-- el título, como una cinta sobre el borde de abajo de la cara (sin pisar el nombre, que en el móvil va pegado a la cara)
+	local ribbon = Ui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, if compact then 0 else 6), Size = UDim2.fromOffset(10, 22), AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 1, ZIndex = 3, Parent = avatar,
+	})
+	spots[slot.rank] = { avatar = avatar, empty = empty, name = name, amount = amountText, coin = amount, ribbon = ribbon, userId = nil }
 end
 
 local LIST_Y = PODIUM_Y + PODIUM_H + 12
@@ -129,10 +135,22 @@ local function row(rank: number, entry, me: boolean, amount: number)
 		Text = "#" .. rank, FontFace = F.number, TextSize = 17, TextColor3 = C.sub,
 		Position = UDim2.fromOffset(8, 6), Size = UDim2.fromOffset(54, 32), Parent = r,
 	})
+	-- el nombre y, a su lado, el título que lleva (en la fila no cabe debajo a un tamaño que se lea en el móvil)
+	local title = Catalog.itemById[entry.title or ""]
+	local line = Ui.new("Frame", { Position = UDim2.fromOffset(76, 0), Size = UDim2.new(1, -260, 1, 0), BackgroundTransparency = 1, Parent = r }, {
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
 	Ui.label({
 		Text = entry.name, AutoLocalize = false, FontFace = F.bodyBold, TextSize = 19, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(76, 0), Size = UDim2.new(1, -260, 1, 0), Parent = r,
-	})
+		AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 44), LayoutOrder = 1, Parent = line,
+	}, { Ui.new("UISizeConstraint", { MaxSize = Vector2.new(if title then 240 else math.huge, 44) }) })
+	if title then
+		local slot = Ui.new("Frame", { Size = UDim2.fromOffset(10, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, LayoutOrder = 2, Parent = line })
+		local tag = Looks.title(title, slot, 22)
+		tag.AnchorPoint, tag.Position = Vector2.zero, UDim2.new()
+	end
 	local coins = Ui.new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 0), Size = UDim2.fromOffset(170, 44), BackgroundTransparency = 1, Parent = r }, {
 		Ui.new("UIListLayout", {
 			FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right,
@@ -173,6 +191,12 @@ local function render()
 		spot.coin.Visible = entry ~= nil
 		spot.amount.Text = if entry then Ui.num(if me then myCoins else entry.coins) else ""
 		spot.avatar:SetAttribute("UserId", if entry then entry.id else nil)
+		spot.ribbon:ClearAllChildren()
+		local title = entry and Catalog.itemById[entry.title or ""]
+		if title then
+			local tag = Looks.title(title, spot.ribbon, if compact then 20 else 22)
+			tag.AnchorPoint, tag.Position = Vector2.new(0.5, 0), UDim2.fromScale(0.5, 0)
+		end
 		if entry then
 			face(entry.id, spot.avatar, spot.empty)
 		else

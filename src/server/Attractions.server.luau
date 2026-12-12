@@ -170,11 +170,15 @@ local function onGolden(ball: Instance)
 			end
 			given = Catalog.GOLDEN_COINS + (if count == total then Catalog.GOLDEN_BONUS else 0)
 			d.coins += given
+			if count == total then
+				d.stats.golden += 1 -- semanas con todas: dan el título Cazatesoros (Economy.earnTitles)
+			end
 			balance = d.coins
 		end)
 		Analytics.economy(player, true, "Monedas", given, balance, Enum.AnalyticsEconomyTransactionType.Gameplay, "BolaDorada")
 		if count == total then
 			Economy.badge(player, "golden")
+			Economy.earnTitles(player)
 		end
 		notify(
 			player,

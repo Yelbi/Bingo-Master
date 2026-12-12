@@ -1,7 +1,8 @@
 -- Ranking semanal: las monedas ganadas jugando esta semana (Profiles: week.coins), de todos los servidores.
 -- Cada minuto se guardan las de quien cambió y se lee el top 25. Si el servicio de datos falla (o en Studio
 -- sin acceso a las APIs), se muestra el de este servidor.
--- Lo ven los clientes en ReplicatedStorage, atributo "Ranking": JSON { week, live, top = {{id, name, coins}} }.
+-- Lo ven los clientes en ReplicatedStorage, atributo "Ranking": JSON { week, live, top = {{id, name, coins, title}} }
+-- (title = el título que lleva, Profiles.titleOf).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -64,7 +65,7 @@ local function localTop(week: number)
 	for _, player in Players:GetPlayers() do
 		local coins = scoreOf(player, week)
 		if coins > 0 then
-			table.insert(top, { id = player.UserId, name = player.DisplayName, coins = coins })
+			table.insert(top, { id = player.UserId, name = player.DisplayName, coins = coins, title = Profiles.titleOf(player.UserId) })
 		end
 	end
 	table.sort(top, function(a, b)
@@ -91,7 +92,7 @@ local function globalTop(week: number)
 	local top = {}
 	for _, e in entries do
 		local id = tonumber(e.key)
-		table.insert(top, { id = id, name = names[id] or ("Jugador " .. e.key), coins = e.value })
+		table.insert(top, { id = id, name = names[id] or ("Jugador " .. e.key), coins = e.value, title = Profiles.titleOf(id) })
 	end
 	return top
 end

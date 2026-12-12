@@ -160,18 +160,113 @@ local function settleLevels(d): { coins: number, gems: number, items: { any } }
 	return paid
 end
 
--- Monedas y XP por jugar (con el VIP y Monedas x2). Devuelve monedas dadas, XP y si subió de nivel.
+-- Títulos que se ganan (Catalog: earn) y que el perfil ya ha logrado: se dan una sola vez. Devuelve los nuevos.
+local function earn(d): { any }
+	local given = {}
+	for _, item in Catalog.ITEMS do
+		local have = if item.earn == "level" then d.level
+			elseif item.earn == "missions" then d.stats.missions
+			elseif item.earn == "golden" then d.stats.golden
+			else nil
+		if have and have >= item.goal and not d.owned[item.id] then
+			d.owned[item.id] = true
+			table.insert(given, item)
+		end
+	end
+	return given
+end
+
+local function titleNews(player: Player, titles: { any })
+	for _, item in titles do
+		notify(player, "¡Título nuevo: «" .. item.name .. "»! Póntelo en la TIENDA")
+	end
+end
+
+-- Da los títulos ganados que falten (las misiones y las bolas doradas los piden aquí) y avisa de cada uno.
+function Economy.earnTitles(player: Player): { any }
+	local given = {}
+	Profiles.update(player, function(d)
+		given = earn(d)
+	end)
+	titleNews(player, given)
+	return given
+end
+
+-- Autocomprobación en Studio: un perfil de nivel 30, con 12 misiones cumplidas y una semana de bolas doradas, gana
+-- justo los títulos de los niveles 10 y 25, el de 10 misiones y el de las bolas doradas; y una sola vez.
+if RunService:IsStudio() then
+	local d = { level = 30, owned = {}, stats = { missions = 12, golden = 1 } }
+	local got = {}
+	for _, item in earn(d) do
+		got[item.id] = true
+	end
+	local want = { title_lv10 = true, title_lv25 = true, title_m10 = true, title_golden = true }
+	for id in want do
+		assert(got[id], "Títulos: falta " .. id)
+	end
+	for id in got do
+		assert(want[id], "Títulos: sobra " .. id)
+	end
+	assert(#earn(d) == 0, "Títulos: se dan dos veces")
+end
+
+-- Multiplicador de las monedas por jugar: el VIP y el bonus de amigo (friends = amigos de Roblox en el servidor) se
+-- suman, y «Monedas x2» lo dobla todo.
+local function mult(vip: boolean, friends: number, boost: boolean): number
+	local bonus = 1 + (if vip then Catalog.VIP_BONUS else 0) + (if friends > 0 then Catalog.FRIEND_BONUS else 0)
+	return if boost then bonus * 2 else bonus
+end
+
+-- Cargas de «Monedas x2» en el perfil d: "activate" gasta una y suma X2_SECONDS al tiempo activo (también si ya
+-- corre); "buy" cambia X2_GEMS gemas por una carga. Devuelve si se hizo y, si no, por qué.
+local function boostStep(d, action: string): (boolean, string?)
+	if action == "activate" then
+		if d.x2 <= 0 then
+			return false, "No te quedan cargas de x2"
+		end
+		d.x2 -= 1
+		d.boost += Catalog.X2_SECONDS
+		return true, nil
+	elseif action == "buy" then
+		if d.gems < Catalog.X2_GEMS then
+			return false, "Te faltan " .. (Catalog.X2_GEMS - d.gems) .. " gemas"
+		end
+		d.gems -= Catalog.X2_GEMS
+		d.x2 += 1
+		return true, nil
+	end
+	return false, nil
+end
+
+-- Autocomprobación en Studio: el VIP y el bonus de amigo se suman (uno o varios amigos dan lo mismo) y el x2 lo
+-- dobla todo.
+if RunService:IsStudio() then
+	local function near(a: number, b: number): boolean
+		return math.abs(a - b) < 1e-9
+	end
+	assert(near(mult(false, 0, false), 1), "Monedas: sin nada")
+	assert(near(mult(false, 1, false), 1.1) and near(mult(false, 3, false), 1.1), "Monedas: con amigos")
+	assert(near(mult(true, 0, false), 1.25), "Monedas: con VIP")
+	assert(near(mult(true, 1, false), 1.35), "Monedas: con VIP y amigo")
+	assert(near(mult(true, 1, true), 2.7), "Monedas: con VIP, amigo y x2")
+	-- cargas de x2: activar suma tiempo (también si ya corre) y comprar con gemas da una carga
+	local d = { x2 = 1, boost = 60, gems = 30 }
+	assert(boostStep(d, "activate") and d.x2 == 0 and d.boost == 60 + Catalog.X2_SECONDS, "x2: activar una carga")
+	assert(not boostStep(d, "activate") and d.boost == 60 + Catalog.X2_SECONDS, "x2: activar sin cargas")
+	assert(boostStep(d, "buy") and d.gems == 30 - Catalog.X2_GEMS and d.x2 == 1, "x2: comprar con gemas")
+	local ok, message = boostStep(d, "buy")
+	assert(not ok and d.gems == 30 - Catalog.X2_GEMS and d.x2 == 1 and message ~= nil, "x2: comprar sin gemas")
+	assert(not boostStep(d, "otra"), "x2: acción que no existe")
+end
+
+-- Monedas y XP por jugar (con el VIP, el bonus de amigo y Monedas x2). Devuelve monedas dadas, XP y si subió de nivel.
 -- sku = de dónde salen, para la analítica (Etapa1, Partida…).
 function Economy.reward(player: Player, coins: number, xp: number, sku: string): (number, number, boolean)
 	local given, levelUp, balance, gemBalance, level = 0, false, 0, 0, 0
 	local paid = { coins = 0, gems = 0 }
 	Profiles.update(player, function(d)
 		refresh(player, d)
-		local mult = 1 + (if Economy.hasPass(player, "vip") then Catalog.VIP_BONUS else 0)
-		if d.boost > 0 then
-			mult *= 2
-		end
-		given = math.round(coins * mult)
+		given = math.round(coins * mult(Economy.hasPass(player, "vip"), player:GetAttribute("Friends") or 0, d.boost > 0))
 		d.coins += given
 		d.week.coins += given
 		d.xp += xp
@@ -181,6 +276,7 @@ function Economy.reward(player: Player, coins: number, xp: number, sku: string):
 			levelUp = true
 		end
 		paid = settleLevels(d)
+		earn(d) -- títulos de nivel: los nombra el aviso de subir de nivel del cliente (TopBar)
 		balance, gemBalance, level = d.coins, d.gems, d.level
 	end)
 	local gameplay = Enum.AnalyticsEconomyTransactionType.Gameplay
@@ -227,7 +323,7 @@ function Economy.gamePlayed(player: Player, modeKey: string): (number, number, b
 		for _, key in Bingo.ORDER do
 			all = all and (d.stats.modes[key] or 0) > 0
 		end
-		-- en Navidad, cada partida cuenta para el cartón y el marcador de Navidad (se quedan para siempre)
+		-- en Navidad, cada partida cuenta para el cartón, el marcador y el título de Navidad (se quedan para siempre)
 		if year then
 			if d.xmas.year ~= year then
 				d.xmas = { year = year, games = 0 }
@@ -242,7 +338,7 @@ function Economy.gamePlayed(player: Player, modeKey: string): (number, number, b
 		end
 	end)
 	if gift then
-		notify(player, "¡Regalo de Navidad! Ya tienes el cartón y el marcador de Navidad: póntelos en la TIENDA")
+		notify(player, "¡Regalo de Navidad! Ya tienes el cartón, el marcador y el título de Navidad: póntelos en la TIENDA")
 	end
 	if games == 1 or games == 2 then
 		Analytics.onboarding(player, if games == 1 then 4 else 6)
@@ -255,18 +351,32 @@ function Economy.gamePlayed(player: Player, modeKey: string): (number, number, b
 	return coins, xp, up
 end
 
-function Economy.useWild(player: Player): boolean
+-- Gasta una pista (Lobbies la deja activa hasta el final de la partida). false si no le quedan.
+function Economy.useHint(player: Player): boolean
 	local ok, left = false, 0
 	Profiles.update(player, function(d)
-		if d.wild > 0 then
-			d.wild -= 1
-			ok, left = true, d.wild
+		if d.hint > 0 then
+			d.hint -= 1
+			ok, left = true, d.hint
 		end
 	end)
 	if ok then
-		Analytics.economy(player, false, "Comodines", 1, left, Enum.AnalyticsEconomyTransactionType.Gameplay, "Comodin")
+		Analytics.economy(player, false, "Pistas", 1, left, Enum.AnalyticsEconomyTransactionType.Gameplay, "Pista")
 	end
 	return ok
+end
+
+-- «Monedas x2» desde el inventario o la tienda: action = "activate" (gasta una carga) o "buy" (una carga por gemas).
+function Economy.boost(player: Player, action: string): (boolean, string?)
+	local ok, message, gems = false, nil, 0
+	Profiles.update(player, function(d)
+		ok, message = boostStep(d, action)
+		gems = d.gems
+	end)
+	if ok and action == "buy" then
+		Analytics.economy(player, false, "Gemas", Catalog.X2_GEMS, gems, Enum.AnalyticsEconomyTransactionType.Shop, "MonedasX2")
+	end
+	return ok, message
 end
 
 function Economy.claimDaily(player: Player): (boolean, string?)
@@ -291,17 +401,20 @@ function Economy.claimDaily(player: Player): (boolean, string?)
 end
 
 function Economy.claimMission(player: Player, index: number): (boolean, string?)
-	local ok = false
+	local ok, titles = false, {}
 	Profiles.update(player, function(d)
 		local m = d.missions.list[index]
 		local def = m and Catalog.missionById[m.id]
 		if def and d.missions.day == Catalog.day() and not m.claimed and m.progress >= def.goal then
 			m.claimed = true
 			d.gems += def.gems
+			d.stats.missions += 1 -- las de siempre: dan títulos (Catalog, earn = "missions")
+			titles = earn(d)
 			ok = true
 			Analytics.economy(player, true, "Gemas", def.gems, d.gems, Enum.AnalyticsEconomyTransactionType.Gameplay, def.id)
 		end
 	end)
+	titleNews(player, titles)
 	return ok, if ok then nil else "Esa misión no está lista"
 end
 
@@ -336,13 +449,13 @@ function Economy.buy(player: Player, id: string): (boolean, string?)
 	return ok, message
 end
 
--- id = "" quita la mascota (es lo único que se puede llevar sin nada puesto).
-function Economy.equip(player: Player, id: string): (boolean, string?)
+-- id = "" quita la mascota o, con kind = "title", el título (lo único que se puede llevar sin nada puesto).
+function Economy.equip(player: Player, id: string, kind: string?): (boolean, string?)
 	local item = Catalog.itemById[id]
 	local ok = false
 	Profiles.update(player, function(d)
 		if id == "" then
-			d.equipped.pet = nil
+			d.equipped[if kind == "title" then "title" else "pet"] = nil
 			ok = true
 		elseif item and owns(player, d, item) then
 			d.equipped[item.kind] = id
@@ -383,29 +496,6 @@ end
 
 -- Pases y productos de Robux --------------------------------------------------------------
 
-local function vipTag(character: Model?)
-	local head = character and character:WaitForChild("Head", 5)
-	if not head or head:FindFirstChild("VipTag") then
-		return
-	end
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "VipTag"
-	gui.Size = UDim2.fromOffset(56, 22)
-	gui.StudsOffset = Vector3.new(0, 2.4, 0)
-	gui.LightInfluence = 0
-	gui.MaxDistance = 90
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundColor3 = Color3.fromHex("#FFC53D")
-	label.TextColor3 = Color3.fromHex("#0B1026")
-	label.Text = "VIP"
-	label.TextScaled = true
-	label.FontFace = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
-	Instance.new("UICorner", label).CornerRadius = UDim.new(0, 6)
-	label.Parent = gui
-	gui.Parent = head
-end
-
 local function setPass(player: Player, key: string)
 	passes[player] = passes[player] or {}
 	passes[player][key] = true
@@ -416,9 +506,7 @@ local function setPass(player: Player, key: string)
 				refresh(player, d)
 			end)
 		end
-		if player.Character then
-			task.spawn(vipTag, player.Character)
-		end
+		player:SetAttribute("Vip", true) -- la etiqueta VIP del cartel de la cabeza (Titles.client)
 	end
 end
 
@@ -426,10 +514,10 @@ local function grantProduct(player: Player, key: string)
 	local product = Catalog.PRODUCTS[key]
 	Profiles.update(player, function(d)
 		if key == "coins2x" then
-			d.boost += Catalog.BOOST_SECONDS
-		elseif key == "wild3" then
-			d.wild += 3
-			Analytics.economy(player, true, "Comodines", 3, d.wild, Enum.AnalyticsEconomyTransactionType.IAP, key)
+			d.x2 += Catalog.X2_CHARGES -- se activan cuando quiera (POTENCIADORES)
+		elseif key == "hint3" then
+			d.hint += Catalog.HINTS
+			Analytics.economy(player, true, "Pistas", Catalog.HINTS, d.hint, Enum.AnalyticsEconomyTransactionType.IAP, key)
 		elseif product.item then
 			local item = Catalog.itemById[product.item]
 			d.owned[item.id] = true
@@ -503,11 +591,6 @@ function Economy.simulate(player: Player, kind: string, key: string): boolean
 end
 
 local function onPlayer(player: Player)
-	player.CharacterAdded:Connect(function(character)
-		if Economy.hasPass(player, "vip") then
-			vipTag(character)
-		end
-	end)
 	for key, pass in Catalog.PASSES do
 		if pass.id ~= 0 then
 			-- a veces la consulta a Roblox falla: se reintenta, para no dejar a quien pagó sin sus ventajas
@@ -537,15 +620,76 @@ Players.PlayerRemoving:Connect(function(player)
 	passes[player], passesChecked[player] = nil, nil
 end)
 
+-- Bonus de amigo: el atributo «Friends» de cada jugador dice cuántos amigos de Roblox suyos hay en el servidor
+-- (Economy.reward da FRIEND_BONUS si hay alguno; el cliente lo enseña en POTENCIADORES).
+local friendsOf: { [any]: { [any]: boolean } } = {}
+local function countFriends(player)
+	local n = 0
+	for _ in friendsOf[player] or {} do
+		n += 1
+	end
+	player:SetAttribute("Friends", n)
+end
+local function befriend(a, b)
+	friendsOf[a] = friendsOf[a] or {}
+	friendsOf[b] = friendsOf[b] or {}
+	friendsOf[a][b], friendsOf[b][a] = true, true
+	countFriends(a)
+	countFriends(b)
+end
+local function forget(player)
+	local mine = friendsOf[player] or {}
+	friendsOf[player] = nil
+	for other in mine do
+		if friendsOf[other] then
+			friendsOf[other][player] = nil
+			countFriends(other)
+		end
+	end
+end
+-- Autocomprobación en Studio: dos amigos que entran se cuentan uno al otro, y al irse uno el otro deja de contarlo.
+if RunService:IsStudio() then
+	local function fake()
+		return { SetAttribute = function(self, k, v)
+			self[k] = v
+		end }
+	end
+	local a, b, c = fake(), fake(), fake()
+	befriend(a, b)
+	befriend(a, c)
+	befriend(a, b)
+	assert(a.Friends == 2 and b.Friends == 1 and c.Friends == 1, "Amigos: al juntarse")
+	forget(a)
+	assert(b.Friends == 0 and c.Friends == 0 and friendsOf[a] == nil and next(friendsOf[b]) == nil, "Amigos: al irse uno")
+	friendsOf = {}
+end
+local function findFriends(player: Player)
+	player:SetAttribute("Friends", 0)
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			local ok, yes = pcall(player.IsFriendsWithAsync, player, other.UserId)
+			if ok and yes and player.Parent and other.Parent then -- los dos siguen aquí tras la consulta
+				befriend(player, other)
+			end
+		end
+	end
+end
+Players.PlayerAdded:Connect(findFriends)
+for _, player in Players:GetPlayers() do
+	task.spawn(findFriends, player)
+end
+Players.PlayerRemoving:Connect(forget)
+
 -- Al cargar el perfil: premios de nivel que falten y, ya sabiendo si es VIP, misiones del día y semana del ranking.
 local function onLoaded(player: Player)
 	-- antes de esperar a los pases: así ninguna subida llega antes que la puesta al día de un perfil de antes
-	local paid, coins, gems = nil, 0, 0
+	local paid, titles, coins, gems = nil, {}, 0, 0
 	Profiles.update(player, function(d)
 		paid = settleLevels(d)
+		titles = earn(d) -- p. ej. quien ya pasó del nivel 10 antes de que hubiera títulos
 		coins, gems = d.coins, d.gems
 	end)
-	if paid and (paid.coins > 0 or paid.gems > 0 or #paid.items > 0) then
+	if paid and (paid.coins > 0 or paid.gems > 0 or #paid.items > 0 or #titles > 0) then
 		local gameplay = Enum.AnalyticsEconomyTransactionType.Gameplay
 		Analytics.economy(player, true, "Monedas", paid.coins, coins, gameplay, "SubirNivel")
 		Analytics.economy(player, true, "Gemas", paid.gems, gems, gameplay, "SubirNivel")
@@ -553,13 +697,16 @@ local function onLoaded(player: Player)
 		for _, item in paid.items do
 			table.insert(parts, item.name)
 		end
+		for _, item in titles do
+			table.insert(parts, "título «" .. item.name .. "»")
+		end
 		if paid.coins > 0 then
 			table.insert(parts, "+" .. paid.coins .. " monedas")
 		end
 		if paid.gems > 0 then
 			table.insert(parts, "+" .. paid.gems .. " gemas")
 		end
-		local where = if #paid.items > 0 then ". Los objetos ya están en la tienda." else "."
+		local where = if #paid.items > 0 or #titles > 0 then ". Ya están en la tienda." else "."
 		notify(player, "Premios por tu nivel: " .. table.concat(parts, ", ") .. where)
 	end
 	local start = os.clock()
@@ -631,11 +778,11 @@ Remotes.Buy.OnServerInvoke = function(player, id)
 	end
 	return Economy.buy(player, id)
 end
-Remotes.Equip.OnServerInvoke = function(player, id)
-	if not calm(player) or typeof(id) ~= "string" then
+Remotes.Equip.OnServerInvoke = function(player, id, kind)
+	if not calm(player) or typeof(id) ~= "string" or (kind ~= nil and typeof(kind) ~= "string") then
 		return false
 	end
-	return Economy.equip(player, id)
+	return Economy.equip(player, id, kind)
 end
 Remotes.ClaimMission.OnServerInvoke = function(player, index)
 	if not calm(player) or typeof(index) ~= "number" then
@@ -648,6 +795,12 @@ Remotes.ClaimDaily.OnServerInvoke = function(player)
 		return false
 	end
 	return Economy.claimDaily(player)
+end
+Remotes.Boost.OnServerInvoke = function(player, action)
+	if not calm(player) or (action ~= "activate" and action ~= "buy") then
+		return false
+	end
+	return Economy.boost(player, action)
 end
 Remotes.SimulatePurchase.OnServerInvoke = function(player, kind, key)
 	if not calm(player) or typeof(kind) ~= "string" or typeof(key) ~= "string" then

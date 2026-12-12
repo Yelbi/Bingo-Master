@@ -12,7 +12,8 @@
 --   Falta1 (cuántos tienen un cartón a 1 número de la etapa, contando lo que ya salió: lo enseñan las pantallas)
 -- Los lobbies cerrados (Bingo.LOBBIES, open = false) tienen su carpeta pero nunca juegan ni dejan entrar.
 -- Y en cada jugador: Lobby (clave), Cards (JSON: {game, mode, cards}), Travel (clave, mientras cruza un portal)
--- y Vote ("normal" | "turbo": su voto para la próxima partida).
+-- Vote ("normal" | "turbo": su voto para la próxima partida) e Hint (id de la partida en la que usó una pista: hasta
+-- que acaba, su cliente resalta el último número en sus cartones; ver Remotes.UseHint).
 -- Al cantar una etapa, Remotes.Winner avisa a todo el lobby (con quién ganó, para ver su avatar) y ya no sale bola:
 -- los demás tienen TIE_WINDOW s para cantarla también (empate). Luego el juego se para y se enseña a quienes la
 -- ganaron (Showcase: la cámara de cada cliente va a ellos, Winners.client.luau); mientras, se puede reaccionar
@@ -87,6 +88,9 @@ local function deal(lobby, player: Player)
 		Analytics.gameStep(player, g.id, 1, g.mode.key)
 	end
 	player:SetAttribute("Cards", HttpService:JSONEncode({ game = g.id, mode = g.mode.key, cards = cards }))
+	if g.hints[player.UserId] then
+		player:SetAttribute("Hint", g.id) -- vuelve a la partida en la que usó la pista (también tras salir del juego)
+	end
 end
 
 local function publishWinners(lobby)
@@ -180,14 +184,8 @@ end
 local function countNear(lobby, g): number
 	local count = 0
 	for player in lobby.members do
-		local wild = g.wild[player.UserId]
-		for i, card in g.cards[player.UserId] or {} do
-			local has = g.called
-			if wild and wild.card == i then
-				has = table.clone(g.called)
-				has[wild.n] = true
-			end
-			if Bingo.missing(g.mode, g.stage, g.figures[g.stage], card, has) == 1 then
+		for _, card in g.cards[player.UserId] or {} do
+			if Bingo.missing(g.mode, g.stage, g.figures[g.stage], card, g.called) == 1 then
 				count += 1
 				break
 			end
@@ -228,7 +226,7 @@ local function playGame(lobby)
 		stage = 1, figures = Bingo.pickFigures(mode, Catalog.christmas()), winners = { {}, {}, {} },
 		closeAt = nil :: number?, -- hora a la que se cierra la etapa que alguien ya cantó (ver Claim)
 		showing = false, -- se está enseñando a quien ganó la etapa
-		wild = {}, -- [UserId] = { card, n }: el comodín de cada jugador en esta partida
+		hints = {}, -- [UserId] = true: usó una pista en esta partida (Remotes.UseHint)
 		earned = {}, -- [UserId] = { coins, xp, levelUp }: para el resumen del final
 	}
 	lobby.game = g
@@ -290,6 +288,11 @@ local function playGame(lobby)
 		end
 	end
 	lobby.game = nil
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("Hint") == g.id then
+			player:SetAttribute("Hint", nil) -- la pista dura hasta el final de su partida
+		end
+	end
 	f:SetAttribute("NextBall", nil)
 	f:SetAttribute("Upcoming", nil)
 	f:SetAttribute("Falta1", nil)
@@ -367,7 +370,6 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 	if not cards or typeof(marks) ~= "table" then
 		return false, nil
 	end
-	local wild = g.wild[player.UserId]
 	for i, card in cards do
 		local has = {}
 		local list = marks[i]
@@ -378,9 +380,6 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 					has[n] = true
 				end
 			end
-		end
-		if wild and wild.card == i then
-			has[wild.n] = true
 		end
 		if Bingo.isComplete(g.mode, g.stage, g.figures[g.stage], card, has) then
 			local stage = g.stage
@@ -444,27 +443,20 @@ Remotes.Vote.OnServerEvent:Connect(function(player: Player, choice: any)
 	countVotes(lobby)
 end)
 
--- Comodín: un número de tu cartón cuenta como salido (uno por partida, se compran con Robux).
-Remotes.UseWild.OnServerInvoke = function(player: Player, cardIndex: any, cellIndex: any): (boolean, string?)
+-- Pista: desde que la usas hasta que acaba la partida, el número que acaba de salir se resalta en tus cartones si lo
+-- tienes (lo dibuja Hud.client con el atributo Hint). No marca nada: marcas tú. Una por partida; se compran con Robux.
+Remotes.UseHint.OnServerInvoke = function(player: Player): (boolean, string?)
 	local lobby = lobbyOf(player)
 	local g = lobby and lobby.game
-	if not g or typeof(cardIndex) ~= "number" or typeof(cellIndex) ~= "number" then
-		return false, "No hay ninguna partida en juego"
+	if not g or not g.cards[player.UserId] then
+		return false, "La pista se usa durante una partida"
+	elseif g.hints[player.UserId] then
+		return false, "Ya tienes una pista en esta partida"
+	elseif not Economy.useHint(player) then
+		return false, "No te quedan pistas"
 	end
-	if g.wild[player.UserId] then
-		return false, "Ya usaste un comodín en esta partida"
-	end
-	local cards = g.cards[player.UserId]
-	local card = cards and cards[cardIndex]
-	local n = card and card[cellIndex]
-	if not n or n == 0 then
-		return false, nil
-	elseif g.called[n] then
-		return false, "Ese número ya salió: márcalo sin comodín"
-	elseif not Economy.useWild(player) then
-		return false, "No te quedan comodines"
-	end
-	g.wild[player.UserId] = { card = cardIndex, n = n }
+	g.hints[player.UserId] = true
+	player:SetAttribute("Hint", g.id)
 	return true, nil
 end
 

@@ -14,7 +14,10 @@
         "Claim": {
           "$className": "RemoteFunction"
         },
-        "UseWild": {
+        "UseHint": {
+          "$className": "RemoteFunction"
+        },
+        "Boost": {
           "$className": "RemoteFunction"
         },
         "Buy": {

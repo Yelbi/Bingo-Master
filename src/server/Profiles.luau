@@ -31,12 +31,15 @@ local function template()
 		coins = 0, gems = 0, xp = 0, level = 1,
 		owned = { dauber_classic = true, card_night = true },
 		equipped = { dauber = "dauber_classic", card = "card_night" },
-		wild = 0, -- comodines que quedan
-		boost = 0, -- segundos de «Monedas x2» que quedan
+		hint = 0, -- pistas que quedan (cada una dura una partida)
+		x2 = 0, -- cargas de «Monedas x2» sin usar (Catalog.X2_SECONDS cada una: se activan cuando quiera)
+		boost = 0, -- segundos de «Monedas x2» activa que quedan
 		daily = { day = 0, streak = 0 }, -- último día reclamado y racha
 		missions = { day = 0, list = {} }, -- list = { { id, progress, claimed } }
 		week = { id = 0, coins = 0 }, -- monedas ganadas jugando esta semana (ranking)
-		stats = { games = 0, stages = 0, wins = 0, modes = {} }, -- modes[modo] = partidas jugadas de ese modo
+		-- modes[modo] = partidas jugadas de ese modo; missions = misiones reclamadas y golden = semanas con todas las bolas
+		-- doradas (las dos, de siempre: dan títulos)
+		stats = { games = 0, stages = 0, wins = 0, modes = {}, missions = 0, golden = 0 },
 		-- cards = cartones por partida; voice = el cantor dice cada bola en voz alta
 		settings = { music = 0.5, sfx = 0.75, calm = false, cards = Bingo.DEFAULT_CARDS, voice = true },
 		tutorial = false,
@@ -58,6 +61,26 @@ local function reconcile(data, base)
 		end
 	end
 	return data
+end
+
+-- Perfil listo para jugar a partir de lo guardado (nil = jugador nuevo): rellena lo que falte y pone al día lo de
+-- versiones anteriores (los comodines pasaron a ser pistas).
+local function prepare(saved: any)
+	local data = reconcile(saved or {}, template())
+	if typeof(data.wild) == "number" then
+		data.hint += data.wild
+	end
+	data.wild = nil
+	return data
+end
+
+-- Autocomprobación en Studio: un perfil nuevo empieza sin pistas ni cargas de x2, y los comodines de antes pasan a
+-- ser pistas.
+if RunService:IsStudio() then
+	local new = prepare(nil)
+	assert(new.hint == 0 and new.x2 == 0 and new.boost == 0 and new.wild == nil, "Perfiles: un perfil nuevo no empieza a 0")
+	local old = prepare({ wild = 2, coins = 5 })
+	assert(old.hint == 2 and old.wild == nil and old.coins == 5, "Perfiles: los comodines no pasan a pistas")
 end
 
 local sessions = {} -- [Player] = { data, readonly }
@@ -82,6 +105,7 @@ local function publish(player: Player)
 	end
 	player:SetAttribute("Profile", HttpService:JSONEncode(view))
 	player:SetAttribute("Pet", s.data.equipped.pet) -- todos los clientes dibujan la mascota de cada jugador (Pets.client)
+	player:SetAttribute("Title", s.data.equipped.title) -- y su título bajo el nombre (Titles.client)
 end
 
 -- Abre la sesión en el DataStore: devuelve lo guardado (nil si es nuevo) y si se pudo abrir.
@@ -163,6 +187,32 @@ function Profiles.update(player: Player, fn: (any) -> ()): boolean
 	return true
 end
 
+-- Título que lleva alguien (el ranking lo enseña): si juega en este servidor, el de su sesión; si no, el de su perfil
+-- guardado, leído como mucho una vez cada TITLE_CACHE s y sin tocar su bloqueo. nil si no lleva o no se pudo leer.
+local TITLE_CACHE = 300
+local titles: { [number]: { id: string?, at: number } } = {}
+function Profiles.titleOf(userId: number): string?
+	local player = Players:GetPlayerByUserId(userId)
+	local s = player and sessions[player]
+	if s then
+		return s.data.equipped.title
+	end
+	local cached = titles[userId]
+	if cached and os.clock() - cached.at < TITLE_CACHE then
+		return cached.id
+	end
+	local id = nil
+	if store then
+		local ok, saved = pcall(store.GetAsync, store, "u" .. userId)
+		local data = ok and typeof(saved) == "table" and saved.data
+		local equipped = data and typeof(data) == "table" and data.equipped
+		local title = equipped and typeof(equipped) == "table" and equipped.title
+		id = if typeof(title) == "string" then title else nil
+	end
+	titles[userId] = { id = id, at = os.clock() } -- shortcut: si la lectura falla, sale sin título hasta la próxima
+	return id
+end
+
 function Profiles.canSave(player: Player): boolean
 	local s = sessions[player]
 	return s ~= nil and not s.readonly
@@ -177,7 +227,7 @@ end
 
 local function onJoin(player: Player)
 	local saved, ok = open(player)
-	local data = reconcile(saved or {}, template())
+	local data = prepare(saved)
 	sessions[player] = { data = data, readonly = not ok }
 	if player.Parent == nil then
 		if ok then

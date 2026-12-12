@@ -808,9 +808,123 @@ function Looks.dressCard(frame: GuiObject, theme, accent: Color3, radius: number
 	end
 end
 
+-- Títulos: una placa con el texto, con el aspecto de su rango. TITLE[rango] = { moves, effects (como en los sellos),
+-- text = color del texto o gradient = colores del degradado del texto, back y border = fondo y borde de la placa, crown =
+-- lleva la corona, build = función(placa, texto, alto, fase) que devuelve el paso de su animación }.
+local TITLE = {}
+
+-- destellos en las esquinas de la placa (de `size` px), por encima del texto
+-- Van en una capa aparte de la placa: dentro de la fila (con su UIListLayout) se pondrían en fila con el texto.
+local function plateSparks(plate: GuiObject, points: { { number } }, size: number, color: Color3?): { ImageLabel }
+	local layer = plate:FindFirstChild("Brillos")
+		or Ui.new("Frame", { Name = "Brillos", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3, Parent = plate })
+	local list = {}
+	for k, p in points do
+		local s = sparkle(layer, UDim2.fromScale(p[1], p[2]), UDim2.fromOffset(size, size), color)
+		s.ZIndex = 3
+		list[k] = s
+	end
+	return list
+end
+
+TITLE.normal = { text = Color3.fromHex("#EEF1FF") } -- el texto limpio, con un contorno fino para leerse sobre el mundo
+TITLE.raro = { text = Color3.fromHex("#CDE6FF"), back = Color3.fromHex("#0F2550"), border = Color3.fromHex("#4FA8FF") }
+TITLE.epico = { -- degradado violeta y dos destellos que titilan en las esquinas
+	effects = true, back = Color3.fromHex("#24124A"), border = Color3.fromHex("#A66BFF"),
+	gradient = { WHITE, Color3.fromHex("#E2D0FF"), Color3.fromHex("#BD98FF") },
+	build = function(plate, _text, h, ph)
+		local sparks = plateSparks(plate, { { 0.03, 0.18 }, { 0.97, 0.82 } }, h * 0.8, Color3.fromHex("#EADFFF"))
+		return function(t)
+			blink(sparks, t, 2.8, ph)
+		end
+	end,
+}
+TITLE.mitico = { -- rosa y lila que se mecen dentro del texto, y destellos
+	moves = true, effects = true, back = Color3.fromHex("#3A0F33"), border = Color3.fromHex("#FF6FA8"),
+	gradient = { Color3.fromHex("#FFD9EA"), Color3.fromHex("#FF9ACB"), Color3.fromHex("#D2B0FF"), Color3.fromHex("#FFD9EA") },
+	build = function(plate, text, h, ph)
+		local g = text:FindFirstChildOfClass("UIGradient") :: UIGradient
+		local sparks = plateSparks(plate, { { 0.03, 0.2 }, { 0.97, 0.2 }, { 0.5, 0.95 } }, h * 0.75, Color3.fromHex("#FFE3F1"))
+		return function(t)
+			g.Offset = Vector2.new(0.3 * math.sin(t * 0.7 + ph * TAU), 0)
+			blink(sparks, t, 3, ph)
+		end
+	end,
+}
+TITLE.legendario = { -- oro con la corona, un brillo que cruza el texto, el borde que gira y destellos
+	moves = true, effects = true, crown = true, back = Color3.fromHex("#2A1C04"), border = GOLD,
+	gradient = { Color3.fromHex("#FFE08A"), GOLD, Color3.fromHex("#FFF8E0"), GOLD, Color3.fromHex("#FFE08A") },
+	build = function(plate, text, h, ph)
+		local g = text:FindFirstChildOfClass("UIGradient") :: UIGradient
+		local edge = plate:FindFirstChildOfClass("UIStroke")
+		local ring = edge and edge:FindFirstChildOfClass("UIGradient")
+		local sparks = plateSparks(plate, { { 0.02, 0.15 }, { 0.98, 0.15 }, { 0.98, 0.9 } }, h * 0.8, Color3.fromHex("#FFF1B0"))
+		return function(t)
+			local u = (t / 3.6 + ph) % 1 -- el brillo cruza en la primera parte y luego descansa
+			g.Offset = Vector2.new(-0.9 + 1.8 * math.min(u / 0.45, 1), 0)
+			if ring then
+				ring.Rotation = (t * 40 + ph * 360) % 360
+			end
+			blink(sparks, t, 2.4, ph)
+		end
+	end,
+}
+
+-- El título `item` en una placa de `height` px, centrada en `parent`: la tienda, sobre las cabezas (Titles.client), la
+-- pausa de ganadores, el ranking y NIVELES.
+function Looks.title(item, parent: Instance, height: number): Frame
+	local look = TITLE[item.rarity] or TITLE.normal
+	local pad = math.floor(height * 0.5)
+	local plate = Ui.new("Frame", {
+		Name = "Titulo", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, height), BackgroundColor3 = look.back or BLACK, BackgroundTransparency = if look.back then 0.12 else 1,
+		Parent = parent,
+	}, { Ui.round() })
+	local row = Ui.new("Frame", { Name = "Fila", AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, height), BackgroundTransparency = 1, Parent = plate }, {
+		Ui.new("UIPadding", { PaddingLeft = UDim.new(0, if look.back then pad else 2), PaddingRight = UDim.new(0, if look.back then pad else 2) }),
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, math.floor(height * 0.22)), SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	if look.border then
+		local edge = Ui.new("UIStroke", { Color = look.border, Thickness = if height >= 30 then 2 else 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = plate })
+		if look.crown then -- el borde de oro con un tramo claro que gira (TITLE.legendario)
+			edge.Color = WHITE
+			Ui.new("UIGradient", {
+				Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, GOLD), ColorSequenceKeypoint.new(0.5, Color3.fromHex("#FFF3C4")), ColorSequenceKeypoint.new(1, GOLD) }),
+				Parent = edge,
+			})
+		end
+	end
+	if look.crown then
+		Ui.image(Ui.CROWN, 1, {
+			AnchorPoint = Vector2.zero, Position = UDim2.new(), Size = UDim2.fromOffset(math.floor(height * 0.78), math.floor(height * 0.78)), LayoutOrder = 1, Parent = row,
+		})
+	end
+	local text = Ui.label({
+		Text = item.name, FontFace = Ui.F.title, TextSize = math.floor(height * 0.62), TextColor3 = if look.gradient then WHITE else look.text,
+		AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, height), LayoutOrder = 2, Parent = row,
+	})
+	if look.gradient then
+		local keys = {}
+		for k, c in look.gradient do
+			keys[k] = ColorSequenceKeypoint.new((k - 1) / (#look.gradient - 1), c)
+		end
+		Ui.new("UIGradient", { Color = ColorSequence.new(keys), Parent = text })
+	end
+	if not look.back then -- sin placa: un contorno fino para que se lea sobre cualquier fondo
+		Ui.new("UIStroke", { Color = Color3.fromHex("#0B1026"), Thickness = if height >= 30 then 2 else 1.5, Transparency = 0.25, Parent = text })
+	end
+	if look.build then
+		animate(plate, look.build(plate, text, height, math.random()))
+	end
+	return plate
+end
+
 -- Lo que falta o no cumple su rango (Catalog.RARITIES): normal y raro, nada que se mueva ni brille (un decorado quieto,
--- como las estrellas de Medianoche, sí); épico, efectos sin moverse; mítico y legendario, efectos y animación.
--- Vacío si está todo bien.
+-- como las estrellas de Medianoche, sí); épico, efectos sin moverse; mítico y legendario, efectos y animación. Los
+-- títulos, según su rango (TITLE). Vacío si está todo bien.
 function Looks.check(items): { string }
 	local bad = {}
 	for _, item in items do
@@ -819,10 +933,12 @@ function Looks.check(items): { string }
 			look, name = STAMP[item.anim], "anim " .. item.anim
 		elseif item.kind == "card" and item.fx then
 			look, name = CARD[item.fx], "fx " .. item.fx
+		elseif item.kind == "title" then
+			look, name = TITLE[item.rarity], "aspecto de título " .. item.rarity
 		end
 		if name and not look then
 			table.insert(bad, item.id .. " (falta su " .. name .. ")")
-		elseif item.kind == "dauber" or item.kind == "card" then
+		elseif item.kind == "dauber" or item.kind == "card" or item.kind == "title" then
 			local rank = Catalog.rarity[item.rarity]
 			local moves, effects = look ~= nil and look.moves == true, look ~= nil and look.effects == true
 			local ok = if rank.index <= 2 then not moves and not effects elseif rank.index == 3 then effects and not moves else effects and moves

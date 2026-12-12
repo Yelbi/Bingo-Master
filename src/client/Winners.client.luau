@@ -14,7 +14,9 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
+local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
+local Looks = require(script.Parent.Looks)
 local Audio = require(script.Parent.Audio)
 local C, F = Ui.C, Ui.F
 
@@ -159,10 +161,17 @@ local winnerName = Ui.label({
 	Text = "", TextSize = if compact then 26 else 32, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 	Position = UDim2.fromOffset(TX, if compact then 25 else 34), Size = UDim2.fromOffset(PW - TX - 16, if compact then 30 else 38), Parent = plate,
 })
+-- «cantó …» y, al lado, el título que lleva (si lleva)
+local saidRow = Ui.new("Frame", {
+	Position = UDim2.fromOffset(TX, if compact then 54 else 72), Size = UDim2.fromOffset(PW - TX - 16, 22), BackgroundTransparency = 1, Parent = plate,
+}, {
+	Ui.new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+})
 local said = Ui.label({
 	Text = "", FontFace = F.bodyBold, TextSize = if compact then 15 else 18, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
-	TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(TX, if compact then 54 else 72), Size = UDim2.fromOffset(PW - TX - 16, 22), Parent = plate,
+	AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), LayoutOrder = 1, Parent = saidRow,
 })
+local titleSlot = Ui.new("Frame", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), BackgroundTransparency = 1, LayoutOrder = 2, Parent = saidRow })
 -- lo que queda de pausa: una línea fina que se va acortando
 local FULL = UDim2.new(1, -36, 0, 3)
 local timeLine = Ui.new("Frame", {
@@ -330,6 +339,13 @@ local function showWinner(k: number)
 	winnerName.Text = if mine then "Tú" else tostring(w.name)
 	winnerName.AutoLocalize = mine -- los nombres no se traducen
 	said.Text = (if mine then "cantaste " else "cantó ") .. current.call
+	titleSlot:ClearAllChildren()
+	local who = Players:GetPlayerByUserId(w.id)
+	local title = who and Catalog.itemById[who:GetAttribute("Title") or ""]
+	if title then
+		local tag = Looks.title(title, titleSlot, if compact then 18 else 20)
+		tag.AnchorPoint, tag.Position = Vector2.zero, UDim2.new()
+	end
 	heading.Text = "ETAPA " .. tostring(current.stage) .. "  ·  " .. Ui.upper(current.stageName)
 	counter.Text = if n > 1 then k .. " DE " .. n else ""
 	Ui.pop(face, 0, 0.8)

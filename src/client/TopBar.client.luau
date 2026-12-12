@@ -1,5 +1,5 @@
 -- Barra de arriba a la derecha (diseño 2d): monedas, gemas, nivel con su barra de XP (tocarlo abre NIVELES),
--- «Monedas x2» si está activo y VIP. También muestra los avisos que manda el servidor.
+-- «Monedas x2» si está activo (tocarlo abre POTENCIADORES) y VIP. También muestra los avisos que manda el servidor.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -58,7 +58,12 @@ local vipPill = pill(1)
 vipPill.BackgroundColor3 = C.gold
 vipPill.BackgroundTransparency = 0
 Ui.label({ Text = "VIP", TextSize = 20, TextColor3 = C.ink, Size = UDim2.fromOffset(34, 40), Parent = vipPill })
-local boostPill = pill(2)
+local boostPill = pill(2, "TextButton") :: TextButton
+boostPill.Text, boostPill.AutoButtonColor = "", false
+boostPill.Activated:Connect(function()
+	Audio.play("click")
+	Ui.open("Boosts")
+end)
 Ui.label({ Text = "x2", TextSize = 22, TextColor3 = C.gold, Size = UDim2.fromOffset(24, 40), LayoutOrder = 1, Parent = boostPill })
 local boostTime = amount(boostPill)
 boostTime.TextColor3 = C.gold
@@ -127,6 +132,10 @@ Ui.onProfile(function(p)
 			local item = Catalog.itemByLevel[l]
 			if item then
 				Ui.toast("¡Premio de nivel: " .. Catalog.KIND_NAME[item.kind] .. " " .. item.name .. "! Ya está en la tienda.", C.gold)
+			end
+			local title = Catalog.titleByLevel[l]
+			if title and p.owned and p.owned[title.id] and not (last.owned and last.owned[title.id]) then
+				Ui.toast("¡Título nuevo: «" .. title.name .. "»! Póntelo en la TIENDA", C.gold)
 			end
 		end
 		Audio.play("win")

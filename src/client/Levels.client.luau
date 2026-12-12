@@ -1,5 +1,5 @@
 -- Ventana NIVELES: tu nivel y su barra, lo que da subir al siguiente y el camino de los premios especiales (uno cada
--- Catalog.LEVEL_EVERY niveles hasta Catalog.LEVEL_TOP). Se abre tocando el nivel de la barra de arriba (TopBar);
+-- Catalog.LEVEL_EVERY niveles hasta Catalog.LEVEL_TOP, más los títulos de nivel de Catalog.titleByLevel). Se abre tocando el nivel de la barra de arriba (TopBar);
 -- tocar un premio abre la tienda en su vista previa. Los premios los da el servidor (Economy): aquí solo se enseñan.
 
 local Players = game:GetService("Players")
@@ -77,15 +77,20 @@ local function openInShop(item)
 end
 
 -- Una fila: el nivel, el dibujo (como en la tienda, en pequeño), rango, tipo, nombre y si ya es tuyo.
+-- Un título sale con tu cara en lugar del dibujo y el título puesto en lugar del nombre; va justo después del premio de su nivel.
 -- state = "done" (ya llegaste), "next" (el siguiente) o "later".
 local function prizeRow(item, state: string)
 	local rank = Catalog.rarity[item.rarity]
 	local rankColor = Color3.fromHex(rank.color)
-	local row = Ui.new("TextButton", { Text = "", AutoButtonColor = false, LayoutOrder = item.level, Size = UDim2.new(1, 0, 0, ROW_H), Parent = list })
+	local isTitle = item.kind == "title"
+	local level = item.level or item.goal
+	local row = Ui.new("TextButton", {
+		Text = "", AutoButtonColor = false, LayoutOrder = level * 2 + (if isTitle then 1 else 0), Size = UDim2.new(1, 0, 0, ROW_H), Parent = list,
+	})
 	local edge = Ui.tile(row, if state == "next" then C.gold else rankColor, 12)
 	edge.Thickness = if state == "next" then 2.5 else 1.5
 	Ui.label({
-		Text = "NIVEL " .. item.level, TextSize = 16, TextColor3 = if state == "later" then C.text else C.ink, BackgroundTransparency = 0,
+		Text = "NIVEL " .. level, TextSize = 16, TextColor3 = if state == "later" then C.text else C.ink, BackgroundTransparency = 0,
 		BackgroundColor3 = if state == "done" then C.lime elseif state == "next" then C.gold else C.panelDark,
 		Position = UDim2.fromOffset(14, (ROW_H - 30) // 2), Size = UDim2.fromOffset(96, 30), Parent = row,
 	}, { Ui.round() })
@@ -95,6 +100,11 @@ local function prizeRow(item, state: string)
 		if view then
 			view.Parent = holder
 		end
+	elseif isTitle then
+		Ui.new("ImageLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(THUMB_H, THUMB_H), BackgroundColor3 = C.panel,
+			Image = "rbxthumb://type=AvatarHeadShot&id=" .. Players.LocalPlayer.UserId .. "&w=150&h=150", Parent = holder,
+		}, { Ui.round(), Ui.stroke(rankColor, 2, 0.2) })
 	else
 		local sample = Looks.sample(item, holder)
 		Ui.new("UIScale", { Scale = THUMB_H / sample.Size.Y.Offset, Parent = sample })
@@ -110,10 +120,19 @@ local function prizeRow(item, state: string)
 		Text = Ui.upper(Catalog.KIND_NAME[item.kind]), FontFace = F.bodyBold, TextSize = 13, TextColor3 = C.sub, LayoutOrder = 2,
 		AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), Parent = tags,
 	})
-	Ui.label({
-		Text = item.name, TextSize = if compact then 18 else 21, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(X_TEXT, ROW_H - 36), Size = UDim2.fromOffset(ROW_W - X_TEXT - 200, 28), Parent = row,
-	})
+	if isTitle then
+		local h = if compact then 20 else 24
+		local slot = Ui.new("Frame", {
+			Position = UDim2.fromOffset(X_TEXT, ROW_H - 8 - h), Size = UDim2.fromOffset(10, h), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Parent = row,
+		})
+		local tag = Looks.title(item, slot, h)
+		tag.AnchorPoint, tag.Position = Vector2.zero, UDim2.new()
+	else
+		Ui.label({
+			Text = item.name, TextSize = if compact then 18 else 21, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(X_TEXT, ROW_H - 36), Size = UDim2.fromOffset(ROW_W - X_TEXT - 200, 28), Parent = row,
+		})
+	end
 	local status = { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Parent = row }
 	if state == "later" then
 		Ui.icon("lock", 22, C.dim, status)
@@ -130,7 +149,7 @@ end
 
 -- Después del último premio: gemas extra cada LEVEL_EVERY niveles.
 local function extraRow()
-	local row = Ui.new("Frame", { LayoutOrder = Catalog.LEVEL_TOP + 1, Size = UDim2.new(1, 0, 0, ROW_H - 16), Parent = list })
+	local row = Ui.new("Frame", { LayoutOrder = (Catalog.LEVEL_TOP + 1) * 2, Size = UDim2.new(1, 0, 0, ROW_H - 16), Parent = list })
 	Ui.tile(row, nil, 12)
 	Ui.label({
 		Text = "DESDE EL NIVEL " .. (Catalog.LEVEL_TOP + Catalog.LEVEL_EVERY), TextSize = 15, TextColor3 = C.text, BackgroundTransparency = 0, BackgroundColor3 = C.panelDark,
@@ -178,12 +197,24 @@ local function render()
 	Ui.label({ Text = "+" .. Ui.num(reward.coins), FontFace = F.number, TextSize = 20, LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = prizes })
 	Ui.gem(26, { LayoutOrder = 3, Parent = prizes })
 	Ui.label({ Text = "+" .. reward.gems, FontFace = F.number, TextSize = 20, LayoutOrder = 4, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = prizes })
-	local special = nil
-	for l = level + 1, Catalog.LEVEL_TOP do
-		special = special or Catalog.itemByLevel[l]
+	-- el próximo nivel con premio especial: un objeto, un título o los dos
+	local nextAt = nil
+	for l in Catalog.titleByLevel do
+		if l > level and (not nextAt or l < nextAt) then
+			nextAt = l
+		end
 	end
+	for l = level + 1, math.min(nextAt or math.huge, Catalog.LEVEL_TOP) do
+		if Catalog.itemByLevel[l] then
+			nextAt = l
+			break
+		end
+	end
+	local special, title = nextAt and Catalog.itemByLevel[nextAt], nextAt and Catalog.titleByLevel[nextAt]
 	if special then
-		nextPrize.Text = "Premio especial en el nivel " .. special.level .. ": " .. Catalog.KIND_NAME[special.kind] .. " " .. special.name
+		nextPrize.Text = "Premio especial en el nivel " .. nextAt .. ": " .. Catalog.KIND_NAME[special.kind] .. " " .. special.name .. (if title then " y un título" else "")
+	elseif title then
+		nextPrize.Text = "Premio especial en el nivel " .. nextAt .. ": Título " .. title.name
 	else
 		local extraAt = (math.max(level, Catalog.LEVEL_TOP) // Catalog.LEVEL_EVERY + 1) * Catalog.LEVEL_EVERY
 		nextPrize.Text = "Gemas extra en el nivel " .. extraAt .. ": +" .. Catalog.LEVEL_EXTRA_GEMS
@@ -193,11 +224,17 @@ local function render()
 	end
 	clearList()
 	listLevel = level
+	local function state(l)
+		return if l <= level then "done" elseif l == nextAt then "next" else "later"
+	end
 	for l = Catalog.LEVEL_EVERY, Catalog.LEVEL_TOP, Catalog.LEVEL_EVERY do
 		local item = Catalog.itemByLevel[l]
 		if item then
-			prizeRow(item, if l <= level then "done" elseif item == special then "next" else "later")
+			prizeRow(item, state(l))
 		end
+	end
+	for l, item in Catalog.titleByLevel do
+		prizeRow(item, state(l))
 	end
 	extraRow()
 end
