@@ -200,7 +200,7 @@ local function playersPill(folder: Instance, parent: Instance, props: { [string]
 	local function refresh()
 		local n = folder:GetAttribute("Players") or 0
 		local friends = Ui.friendsIn(folder.Name)
-		pill.Text = (if n == 0 then "○  nadie todavía" elseif n == 1 then "●  1 jugando" else "●  " .. n .. " jugando")
+		pill.Text = (if n == 0 then "○  ¡sé el primero!" elseif n == 1 then "●  1 jugando" else "●  " .. n .. " jugando")
 			.. (if friends == 1 then "  ·  1 amigo" elseif friends > 1 then "  ·  " .. friends .. " amigos" else "")
 		pill.TextColor3 = if n > 0 then C.lime else C.sub
 	end
@@ -257,9 +257,11 @@ local function lobbyCard(info, x: number, y: number, w: number, h: number, big: 
 		TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(18, subY + subSize + 6), Size = UDim2.fromOffset(if big then w - 36 else w * 0.55, subSize + 4), Parent = card,
 	})
 	local folder = state:WaitForChild(info.key)
-	playersPill(folder, card, {
-		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, if compact then -10 else -14), Size = UDim2.fromOffset(0, if compact then 24 else 28),
-	})
+	if info.open then
+		playersPill(folder, card, {
+			AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, if compact then -10 else -14), Size = UDim2.fromOffset(0, if compact then 24 else 28),
+		})
+	end
 	local turboW = if compact then 62 else 70
 	recTags[info.key] = Ui.label({
 		Text = "RECOMENDADO", TextSize = if big then (if compact then 12 else 14) else (if compact then 11 else 12), TextColor3 = C.ink,
@@ -317,8 +319,23 @@ local function lobbyCard(info, x: number, y: number, w: number, h: number, big: 
 		})
 		bob(b, 3, 1.6 + #info.key * 0.07)
 	end
+	if not info.open then
+		-- cerrado hasta que haya más jugadores: la tarjeta se ve (lo que vendrá) bajo un velo con un candado
+		local veil = Ui.new("Frame", {
+			Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.night, BackgroundTransparency = 0.28, BorderSizePixel = 0, ZIndex = 5, Parent = card,
+		}, { Ui.corner(18) })
+		Ui.icon("lock", if compact then 22 else 28, C.text, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.5, -4), Parent = veil })
+		Ui.label({
+			Text = "SE ABRE CON MÁS JUGADORES", TextSize = if compact then 12 else 14, TextColor3 = C.text, TextWrapped = true,
+			AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.5, 4), Size = UDim2.new(1, -24, 0, 34), Parent = veil,
+		})
+	end
 	card.Activated:Connect(function()
 		if busy then
+			return
+		end
+		if not info.open then
+			Ui.toast("Los lobbies de cada modo se abrirán cuando haya más jugadores. ¡Todos al principal!", C.gold)
 			return
 		end
 		busy = true
@@ -345,7 +362,7 @@ local function refreshRecommended()
 	local best, bestN = Bingo.LOBBIES[1].key, 0
 	for _, info in Bingo.LOBBIES do
 		local n = state:WaitForChild(info.key):GetAttribute("Players") or 0
-		if n > bestN then
+		if info.open and n > bestN then
 			best, bestN = info.key, n
 		end
 	end

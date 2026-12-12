@@ -279,13 +279,32 @@ Bingo.PLACES = {
 	loteria = "PLAZA MEXICANA", bingo80 = "LAGO DE LAS GLICINIAS",
 }
 
+-- Sitios de la plaza principal a los que se viaja desde la ventana LOBBIES (World.zoneSpot da dónde aparece cada uno).
+Bingo.ZONES = {
+	{ key = "plaza", name = "FUENTE", sub = "El centro de la plaza", color = "#FFC53D" },
+	{ key = "parque", name = "PARQUE", sub = "Noria, tiovivo y columpios", color = "#7BC86C" },
+	{ key = "picnic", name = "PICNIC", sub = "Mesas junto a los árboles", color = "#F28C6B" },
+	{ key = "laberinto", name = "LABERINTO", sub = "¿Llegas al centro?", color = "#4CB27A" },
+	{ key = "estanque", name = "ESTANQUE", sub = "Patos y piedras", color = "#6EC6E6" },
+	{ key = "kiosco", name = "KIOSCO", sub = "Música en el jardín", color = "#E58FB5" },
+	{ key = "campo", name = "CAMPO DE FÚTBOL", sub = "Mete un gol", color = "#5DBB63" },
+	{ key = "salon", name = "SALÓN DORADO", sub = "Mesa VIP de lujo", color = "#E0B04A" },
+	{ key = "teleferico", name = "TELEFÉRICO", sub = "Sube a la montaña", color = "#7FD3F7" },
+	{ key = "cima", name = "CIMA NEVADA", sub = "Mirador y mesa VIP", color = "#DCEBFA" },
+	{ key = "cueva", name = "CUEVA DE CRISTAL", sub = "Cristales y hoguera", color = "#B48CF0" },
+	{ key = "lago", name = "LAGO", sub = "Barcas a la isla VIP", color = "#4FB3D9" },
+}
+
 -- El principal sortea el modo en cada partida; los demás juegan siempre el suyo.
+-- Con pocos jugadores todos van al principal: los lobbies de cada modo siguen en la lista pero cerrados
+-- (`open = false`: sin partidas, sin mapa ni portal). Para abrirlos, poner MODE_LOBBIES a true.
+Bingo.MODE_LOBBIES = false
 Bingo.LOBBIES = {
-	{ key = "principal", name = "LOBBY PRINCIPAL", sub = "UN MODO AL AZAR EN CADA PARTIDA", color = "#FFC53D", mode = nil, place = Bingo.PLACES.principal },
+	{ key = "principal", name = "LOBBY PRINCIPAL", sub = "UN MODO AL AZAR EN CADA PARTIDA", color = "#FFC53D", mode = nil, place = Bingo.PLACES.principal, open = true },
 }
 for _, key in Bingo.ORDER do
 	local m = Bingo.MODES[key]
-	table.insert(Bingo.LOBBIES, { key = key, name = "LOBBY " .. m.name, sub = m.sub, color = m.color, mode = key, place = Bingo.PLACES[key] })
+	table.insert(Bingo.LOBBIES, { key = key, name = "LOBBY " .. m.name, sub = m.sub, color = m.color, mode = key, place = Bingo.PLACES[key], open = Bingo.MODE_LOBBIES })
 end
 
 function Bingo.randomMode(previous: string?): string

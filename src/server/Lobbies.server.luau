@@ -8,7 +8,9 @@
 --   NextBall (hora del servidor de la próxima bola, mientras se juega), Interval (s entre bolas de esta partida),
 --   Upcoming (la bola que saldrá después: el cantor de cada cliente prepara su voz antes),
 --   Turbo (la partida va en turbo), VotesNormal y VotesTurbo (votos para la próxima partida),
---   Showcase (JSON {game, stage, ends, call, stageName, winners = {{id, name}}}: mientras se enseña a quien ganó)
+--   Showcase (JSON {game, stage, ends, call, stageName, winners = {{id, name}}}: mientras se enseña a quien ganó),
+--   Falta1 (cuántos tienen un cartón a 1 número de la etapa, contando lo que ya salió: lo enseñan las pantallas)
+-- Los lobbies cerrados (Bingo.LOBBIES, open = false) tienen su carpeta pero nunca juegan ni dejan entrar.
 -- Y en cada jugador: Lobby (clave), Cards (JSON: {game, mode, cards}), Travel (clave, mientras cruza un portal)
 -- y Vote ("normal" | "turbo": su voto para la próxima partida).
 -- Al cantar una etapa, Remotes.Winner avisa a todo el lobby (con quién ganó, para ver su avatar) y ya no sale bola:
@@ -174,6 +176,26 @@ local function waitUntil(lobby, t: number): boolean
 	return true
 end
 
+-- Cuántos del lobby están a 1 bola de la etapa en algún cartón (con lo que salió, lo hayan marcado o no).
+local function countNear(lobby, g): number
+	local count = 0
+	for player in lobby.members do
+		local wild = g.wild[player.UserId]
+		for i, card in g.cards[player.UserId] or {} do
+			local has = g.called
+			if wild and wild.card == i then
+				has = table.clone(g.called)
+				has[wild.n] = true
+			end
+			if Bingo.missing(g.mode, g.stage, g.figures[g.stage], card, has) == 1 then
+				count += 1
+				break
+			end
+		end
+	end
+	return count
+end
+
 -- El juego se para para enseñar a quienes ganaron la etapa: la cámara de todo el lobby va a cada uno
 -- (Winners.client.luau) y se puede reaccionar. Mientras, ni salen bolas ni se canta.
 local function showcase(lobby, g)
@@ -225,6 +247,7 @@ local function playGame(lobby)
 	f:SetAttribute("Figures", table.concat(g.figures, ","))
 	f:SetAttribute("Stage", 1)
 	f:SetAttribute("Drawn", "")
+	f:SetAttribute("Falta1", 0)
 	publishWinners(lobby)
 	f:SetAttribute("Phase", "playing")
 	for player in lobby.members do
@@ -250,6 +273,7 @@ local function playGame(lobby)
 			g.stage += 1
 			g.closeAt = nil
 			f:SetAttribute("Stage", g.stage)
+			f:SetAttribute("Falta1", countNear(lobby, g))
 		elseif nextBall <= #order then
 			local n = order[nextBall]
 			nextBall += 1
@@ -257,6 +281,7 @@ local function playGame(lobby)
 			table.insert(g.list, n)
 			f:SetAttribute("Drawn", table.concat(g.list, ","))
 			f:SetAttribute("Upcoming", order[nextBall])
+			f:SetAttribute("Falta1", countNear(lobby, g))
 		else
 			spare += 1
 			if spare > GRACE_TICKS then
@@ -267,6 +292,7 @@ local function playGame(lobby)
 	lobby.game = nil
 	f:SetAttribute("NextBall", nil)
 	f:SetAttribute("Upcoming", nil)
+	f:SetAttribute("Falta1", nil)
 	f:SetAttribute("Phase", "results")
 	-- quien jugó hasta el final cobra la partida y ve su resumen
 	for player in lobby.members do
@@ -303,6 +329,7 @@ local function runLobby(lobby)
 				lobby.folder:SetAttribute("NextBall", nil)
 				lobby.folder:SetAttribute("Upcoming", nil)
 				lobby.folder:SetAttribute("Showcase", nil)
+				lobby.folder:SetAttribute("Falta1", nil)
 				lobby.folder:SetAttribute("Phase", "results")
 			end
 			first = false
@@ -312,7 +339,7 @@ end
 
 -- Elegir el lobby en el que ya estás te devuelve a su entrada.
 Remotes.ChooseLobby.OnServerInvoke = function(player: Player, key: any): boolean
-	if typeof(key) ~= "string" or not lobbies[key] then
+	if typeof(key) ~= "string" or not lobbies[key] or not lobbies[key].info.open then
 		return false
 	end
 	return join(player, key)
@@ -444,7 +471,7 @@ end
 -- Cruzar un portal del mundo es como elegir ese lobby en el menú.
 -- El atributo Travel le pide al cliente su cortina; el salto espera a que tape la pantalla.
 World.setPortalHandler(function(player, key)
-	if lobbies[key] and player:GetAttribute("Lobby") ~= key and not player:GetAttribute("Travel") then
+	if lobbies[key] and lobbies[key].info.open and player:GetAttribute("Lobby") ~= key and not player:GetAttribute("Travel") then
 		player:SetAttribute("Travel", key)
 		task.wait(0.45)
 		player:SetAttribute("Travel", nil)
@@ -477,5 +504,7 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 for _, lobby in lobbies do
-	task.spawn(runLobby, lobby)
+	if lobby.info.open then
+		task.spawn(runLobby, lobby)
+	end
 end

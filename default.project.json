@@ -32,6 +32,12 @@
         "SimulatePurchase": {
           "$className": "RemoteFunction"
         },
+        "Travel": {
+          "$className": "RemoteFunction"
+        },
+        "Snowball": {
+          "$className": "RemoteEvent"
+        },
         "SaveSettings": {
           "$className": "RemoteEvent"
         },

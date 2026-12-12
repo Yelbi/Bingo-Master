@@ -1,15 +1,17 @@
--- Tienda (diseño 2o): marcadores y cartones con monedas o gemas; potenciadores, pases y lo más
--- exclusivo con Robux. Lo que se puede comprar lo decide el servidor (Economy).
+-- Tienda (diseño 2o): marcadores, cartones y mascotas agrupados por rango (Catalog.RARITIES), con monedas o gemas;
+-- potenciadores, pases y los legendarios con Robux. Lo que se puede comprar lo decide el servidor (Economy).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local MarketplaceService = game:GetService("MarketplaceService")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
 local Audio = require(script.Parent.Audio)
 local Looks = require(script.Parent.Looks)
+local PetLooks = require(script.Parent.PetLooks)
 local C, F = Ui.C, Ui.F
 
 local player = Players.LocalPlayer
@@ -20,7 +22,7 @@ local gui, body = Ui.window("Shop", "TIENDA", 940, 590, "cart", C.gold)
 local BW, BH = body.Size.X.Offset, body.Size.Y.Offset
 
 local TABS = {
-	{ key = "dauber", name = "MARCADORES" }, { key = "card", name = "CARTONES" },
+	{ key = "dauber", name = "MARCADORES" }, { key = "card", name = "CARTONES" }, { key = "pet", name = "MASCOTAS" },
 	{ key = "boost", name = "POTENCIADORES" }, { key = "vip", name = "VIP" },
 }
 local tab = "dauber"
@@ -38,7 +40,8 @@ local list = Ui.new("ScrollingFrame", {
 	Position = UDim2.fromOffset(16, 56), Size = UDim2.fromOffset(BW - 32, BH - 66), BackgroundTransparency = 1, BorderSizePixel = 0,
 	ScrollBarThickness = 6, ScrollBarImageColor3 = C.dim, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = body,
 })
-local grid = Ui.new("UIGridLayout", { CellPadding = UDim2.fromOffset(14, 14), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+-- la lista lleva, una debajo de otra, cabeceras de rango y cuadrículas (section)
+Ui.new("UIListLayout", { Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
 Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 8), Parent = list })
 
 local function buyRobux(kind: string, key: string)
@@ -80,71 +83,102 @@ local function priceButton(parent: Instance, x: number, y: number, w: number, te
 	return b
 end
 
-local render
+local render, show, openPreview
 
-local function itemCard(item, order: number, p)
-	local accent = Color3.fromHex(if item.kind == "dauber" then item.color else item.cell)
-	local card = Ui.new("Frame", { LayoutOrder = order, Parent = list })
-	Ui.tile(card, accent)
-	-- foco suave detrás del artículo
-	Ui.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(100, 68), Size = UDim2.fromOffset(150, 150),
-		BackgroundColor3 = accent, BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = card,
-	}, { Ui.round() })
-	local preview = Ui.new("Frame", { Position = UDim2.fromOffset(20, 12), Size = UDim2.fromOffset(160, 112), BackgroundTransparency = 1, Parent = card })
-	if item.kind == "dauber" then
-		local cell = Ui.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(100, 100), BackgroundColor3 = C.cell, Parent = preview,
-		}, { Ui.corner(14) })
-		Looks.stamp(item, cell)
-		Ui.label({ Text = "27", FontFace = F.number, TextSize = 40, TextColor3 = Looks.markText(item, C.ink), Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = cell })
-	else
-		local panel, cellColor, ink = Color3.fromHex(item.panel), Color3.fromHex(item.cell), Color3.fromHex(item.ink)
-		local mini = Ui.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(152, 104), Parent = preview,
-		}, { Ui.corner(12) })
-		Looks.dressCard(mini, { panel = panel, fx = item.fx }, cellColor, 12) -- igual que en la partida (el Diamante, con su brillo y su gema)
-		local numbers = { 7, 23, 41, 12, 58, 69 }
-		for k = 0, 5 do
-			Ui.label({
-				Text = tostring(numbers[k + 1]), FontFace = F.number, TextSize = 17, TextColor3 = ink, BackgroundTransparency = 0, BackgroundColor3 = cellColor, ZIndex = 2,
-				Position = UDim2.fromOffset(9 + (k % 3) * 46, 9 + (k // 3) * 46), Size = UDim2.fromOffset(42, 42), Parent = mini,
-			}, { Ui.corner(8) })
-		end
+local CARD_W, CARD_H = 200, 248
+local rows = 0 -- orden de lo que se va añadiendo a la lista
+type Spin = { rig: PetLooks.Rig, world: WorldModel, view: ViewportFrame, phase: number }
+local spinning: { Spin } = {} -- mascotas en 3D de la tienda: giran despacio (el bucle está al final)
+
+local ORDER = {} -- puesto de cada objeto en el catálogo: desempata los precios iguales
+for i, item in Catalog.ITEMS do
+	ORDER[item] = i
+end
+
+-- Precio para ordenar dentro de un rango. En LEGENDARIO, lo del VIP cuenta lo que cuesta el pase; lo de un evento no
+-- se compra y va al final.
+local function price(item): number
+	if item.free then
+		return 0
 	end
-	local owned = (p.owned and p.owned[item.id]) or item.free or (item.vip and Ui.hasPass(p, "vip"))
-	Ui.label({ Text = item.name, TextSize = 21, Position = UDim2.fromOffset(10, if item.event and not owned then 124 else 130), Size = UDim2.fromOffset(180, 28), Parent = card })
-	if item.new and not owned then
-		Ui.label({
-			Text = "NUEVO", TextSize = 13, TextColor3 = C.ink, BackgroundTransparency = 0, BackgroundColor3 = C.magenta,
-			Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(62, 22), ZIndex = 3, Parent = card,
-		}, { Ui.round() })
+	return item.coins or item.gems or (item.robux and Catalog.PRODUCTS[item.robux].robux) or (item.vip and Catalog.PASSES.vip.robux) or math.huge
+end
+
+local function owns(item, p): boolean
+	return (p.owned and p.owned[item.id]) or item.free or (item.vip and Ui.hasPass(p, "vip")) or false
+end
+
+-- Una cuadrícula de la lista (un rango, los potenciadores o el VIP): crece con lo que lleva.
+local function section(w: number, h: number): Frame
+	rows += 1
+	return Ui.new("Frame", {
+		LayoutOrder = rows, Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = list,
+	}, {
+		Ui.new("UIGridLayout", { CellSize = UDim2.fromOffset(w, h), CellPadding = UDim2.fromOffset(14, 14), SortOrder = Enum.SortOrder.LayoutOrder }),
+	})
+end
+
+-- Cabecera de un rango («ÉPICO  Con animación») sobre una franja de su color que se apaga hacia la derecha.
+local function header(r)
+	rows += 1
+	local color = Color3.fromHex(r.color)
+	local row = Ui.new("Frame", {
+		LayoutOrder = rows, Size = UDim2.new(1, -6, 0, 34), BackgroundColor3 = color, BackgroundTransparency = 0.8, BorderSizePixel = 0, Parent = list,
+	}, { Ui.corner(10), Ui.new("UIGradient", { Transparency = NumberSequence.new(0, 1) }) })
+	Ui.new("Frame", { Position = UDim2.fromOffset(0, 5), Size = UDim2.fromOffset(4, 24), BackgroundColor3 = color, BorderSizePixel = 0, Parent = row }, { Ui.round() })
+	local line = Ui.new("Frame", { Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -16, 1, 0), BackgroundTransparency = 1, Parent = row }, {
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	Ui.label({ Text = r.name, TextSize = 22, TextColor3 = color, LayoutOrder = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), Parent = line })
+	Ui.label({ Text = r.hint, FontFace = F.bodyBold, TextSize = 16, TextColor3 = C.sub, LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), Parent = line })
+end
+
+-- La mascota en 3D, de cara a la cámara, en un ViewportFrame (allí no se dibujan partículas ni estelas: van apagadas).
+local function petView(item, parent: Instance, position: UDim2, size: UDim2)
+	local view, rig, world = PetLooks.view(item.id)
+	if view and rig and world then
+		view.Position, view.Size, view.Parent = position, size, parent
+		table.insert(spinning, { rig = rig, world = world, view = view, phase = #spinning * 0.9 })
 	end
+end
+
+-- El botón de un objeto, en su tarjeta y en la vista previa: precio, USAR, EN USO (y QUITAR en la mascota puesta),
+-- SOLO VIP, R$, si es de un evento cuántas partidas lleva y, si es de nivel, en qué nivel se gana.
+local function itemButton(item, p, parent: Instance, x: number, y: number, w: number)
+	local owned = owns(item, p)
 	local equipped = p.equipped and p.equipped[item.kind] == item.id
 	local button
 	if item.event and not owned then -- de un evento: se gana jugando (Economy.gamePlayed), aquí solo se ve cuánto falta
 		local year = Catalog.christmasYear()
 		local games = if p.xmas and p.xmas.year == year then p.xmas.games or 0 else 0
-		Ui.label({
-			Text = "Juega " .. Catalog.XMAS_GAMES .. " partidas en Navidad", FontFace = F.bodyBold, TextSize = 13, TextColor3 = C.sub,
-			Position = UDim2.fromOffset(10, 150), Size = UDim2.fromOffset(180, 16), Parent = card,
-		})
-		button = priceButton(card, 12, 170, 176, math.min(games, Catalog.XMAS_GAMES) .. " / " .. Catalog.XMAS_GAMES, C.panelDark, nil, false)
+		button = priceButton(parent, x, y, w, math.min(games, Catalog.XMAS_GAMES) .. " / " .. Catalog.XMAS_GAMES, C.panelDark, nil, false)
+	elseif item.level and not owned then -- premio de nivel (Economy le da a cada uno el suyo al llegar)
+		button = priceButton(parent, x, y, w, "NIVEL " .. item.level, C.panelDark, nil, false)
+	elseif equipped and item.kind == "pet" then -- la mascota puesta se puede quitar: ir sin mascota
+		priceButton(parent, x, y, w - 80, "EN USO", C.panelDark, nil, false)
+		button = priceButton(parent, x + w - 74, y, 74, "QUITAR", C.sub)
 	elseif equipped then
-		button = priceButton(card, 12, 170, 176, "EN USO", C.panelDark, nil, false)
+		button = priceButton(parent, x, y, w, "EN USO", C.panelDark, nil, false)
 	elseif owned then
-		button = priceButton(card, 12, 170, 176, "USAR", C.cyan)
+		button = priceButton(parent, x, y, w, "USAR", C.cyan)
 	elseif item.coins then
-		button = priceButton(card, 12, 170, 176, Ui.num(item.coins), if (p.coins or 0) >= item.coins then C.lime else C.panelDark, "coin", (p.coins or 0) >= item.coins)
+		button = priceButton(parent, x, y, w, Ui.num(item.coins), if (p.coins or 0) >= item.coins then C.lime else C.panelDark, "coin", (p.coins or 0) >= item.coins)
 	elseif item.gems then
-		button = priceButton(card, 12, 170, 176, Ui.num(item.gems), if (p.gems or 0) >= item.gems then C.lime else C.panelDark, "gem", (p.gems or 0) >= item.gems)
+		button = priceButton(parent, x, y, w, Ui.num(item.gems), if (p.gems or 0) >= item.gems then C.lime else C.panelDark, "gem", (p.gems or 0) >= item.gems)
 	elseif item.vip then
-		button = priceButton(card, 12, 170, 176, "SOLO VIP", C.gold)
+		button = priceButton(parent, x, y, w, "SOLO VIP", C.gold)
 	else
-		button = priceButton(card, 12, 170, 176, "R$ " .. Catalog.PRODUCTS[item.robux].robux, ROBUX)
+		button = priceButton(parent, x, y, w, "R$ " .. Catalog.PRODUCTS[item.robux].robux, ROBUX)
 	end
 	button.Activated:Connect(function()
-		if equipped or (item.event and not owned) then
+		if (item.event or item.level) and not owned then
+			return
+		elseif equipped and item.kind == "pet" then
+			Audio.play("click")
+			Remotes.Equip:InvokeServer("")
+		elseif equipped then
 			return
 		elseif owned then
 			Audio.play("click")
@@ -159,12 +193,69 @@ local function itemCard(item, order: number, p)
 				Ui.toast(message or "No se pudo comprar", C.sub)
 			end
 		elseif item.vip then
-			tab = "vip"
-			render()
+			show("vip")
 		else
 			buyRobux("product", item.robux)
 		end
 	end)
+end
+
+local function itemCard(item, order: number, p, parent: Instance)
+	local rank = Catalog.rarity[item.rarity]
+	local rankColor = Color3.fromHex(rank.color)
+	local accent = Color3.fromHex(if item.kind == "card" then item.cell else item.color)
+	local card = Ui.new("Frame", { LayoutOrder = order, Parent = parent })
+	Ui.tile(card, rankColor).Thickness = if rank.index >= 3 then 2 else 1.5 -- el borde lleva el color del rango
+	-- foco suave detrás del artículo
+	Ui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(100, 96), Size = UDim2.fromOffset(150, 150),
+		BackgroundColor3 = accent, BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = card,
+	}, { Ui.round() })
+	-- el dibujo de la esquina de un cartón sobresale por arriba: la vista empieza bajo las etiquetas para no taparlo
+	local preview = Ui.new("Frame", { Position = UDim2.fromOffset(20, 44), Size = UDim2.fromOffset(160, 104), BackgroundTransparency = 1, Parent = card })
+	if item.kind == "pet" then
+		petView(item, card, UDim2.fromOffset(8, 36), UDim2.fromOffset(184, 112))
+	else
+		Looks.sample(item, preview)
+	end
+	local owned = owns(item, p)
+	local earned = (item.event or item.level) and not owned -- se gana jugando: lleva debajo del nombre cómo
+	Ui.label({ Text = item.name, TextSize = 21, Position = UDim2.fromOffset(10, if earned then 144 else 150), Size = UDim2.fromOffset(180, 26), Parent = card })
+	-- etiquetas: el rango a la izquierda y NUEVO a la derecha
+	Ui.label({
+		Text = rank.name, TextSize = 13, TextColor3 = C.ink, BackgroundTransparency = 0, BackgroundColor3 = rankColor, AutomaticSize = Enum.AutomaticSize.X,
+		Position = UDim2.fromOffset(10, 8), Size = UDim2.fromOffset(0, 22), ZIndex = 5, Parent = card,
+	}, { Ui.round(), Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }) })
+	if item.new and not owned then
+		Ui.label({
+			Text = "NUEVO", TextSize = 13, TextColor3 = C.ink, BackgroundTransparency = 0, BackgroundColor3 = C.magenta,
+			AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 8), Size = UDim2.fromOffset(62, 22), ZIndex = 5, Parent = card,
+		}, { Ui.round() })
+	end
+	if earned then
+		Ui.label({
+			Text = if item.level then "Se gana en el nivel " .. item.level else "Juega " .. Catalog.XMAS_GAMES .. " partidas en Navidad",
+			FontFace = F.bodyBold, TextSize = 13, TextColor3 = C.sub, Position = UDim2.fromOffset(10, 170), Size = UDim2.fromOffset(180, 16), Parent = card,
+		})
+	end
+	-- tocar el dibujo (o su aviso VER) abre la vista previa
+	local see = Ui.new("TextButton", {
+		Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 36), Size = UDim2.fromOffset(184, 112), ZIndex = 4, Parent = card,
+	})
+	local tag = Ui.new("TextButton", {
+		Text = "VER", FontFace = F.title, TextSize = 12, TextColor3 = C.text, AutoButtonColor = false, BackgroundColor3 = C.night, BackgroundTransparency = 0.2,
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(176, 144), Size = UDim2.fromOffset(40, 20), ZIndex = 5, Parent = card,
+	}, { Ui.round(), Ui.stroke(Color3.new(1, 1, 1), 1, 0.75) })
+	for _, b in { see, tag } do
+		b.Activated:Connect(function()
+			Audio.play("click")
+			openPreview(item)
+		end)
+	end
+	itemButton(item, p, card, 12, 190, 176)
+	if rank.index >= 3 and not (p.settings and p.settings.calm) then
+		Ui.shine(card, 6.5, 0.86) -- brillo lento en épico, mítico y legendario (MENOS EFECTOS lo quita)
+	end
 end
 
 local BOOSTS = {
@@ -175,9 +266,9 @@ local BOOSTS = {
 -- tarjetas anchas, dos por fila
 local BOOST_W, BOOST_H = math.floor((BW - 32 - 16 - 14) / 2), 206
 
-local function boostCard(b, order: number, p)
+local function boostCard(b, order: number, p, parent: Instance)
 	local def = if b.kind == "pass" then Catalog.PASSES[b.key] else Catalog.PRODUCTS[b.key]
-	local card = Ui.new("Frame", { LayoutOrder = order, Parent = list })
+	local card = Ui.new("Frame", { LayoutOrder = order, Parent = parent })
 	Ui.tile(card, b.color)
 	local badge = Ui.new("Frame", { Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(60, 60), BackgroundColor3 = b.color, Parent = card }, {
 		Ui.round(), Ui.stroke(Color3.new(1, 1, 1), 2, 0.6),
@@ -208,9 +299,9 @@ local function boostCard(b, order: number, p)
 	end)
 end
 
-local function vipCard(p)
+local function vipCard(p, parent: Instance)
 	local vip = Catalog.PASSES.vip
-	local card = Ui.new("Frame", { LayoutOrder = 1, Parent = list })
+	local card = Ui.new("Frame", { LayoutOrder = 1, Parent = parent })
 	Ui.surface(card, C.gold, Color3.fromHex("#4A3A6E"), Color3.fromHex("#1A1F55"), 18)
 	Ui.new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -158, 0.5, 16), Size = UDim2.fromOffset(250, 250),
@@ -223,7 +314,7 @@ local function vipCard(p)
 		"+25 % de monedas en todo lo que ganes jugando",
 		"Una misión diaria más (más gemas cada día)",
 		"Etiqueta VIP dorada sobre tu personaje",
-		"Marcador Corona y cartón Neón VIP exclusivos",
+		"Legendarios: marcador Corona, cartón Neón VIP y mascota Bolita Real",
 		"Las mesas VIP y el trono legendario de la plaza",
 	}
 	for i, text in perks do
@@ -254,56 +345,411 @@ local function vipCard(p)
 	end)
 end
 
-function render()
-	if not gui.Enabled then
+-- Vista previa ----------------------------------------------------------------------------------------------------
+-- Encima de la lista: a la izquierda el objeto en grande y animado como en el juego; a la derecha su rango, su frase y
+-- el mismo botón que la tarjeta. Las flechas pasan por los objetos de la pestaña; se cierra con × o tocando fuera.
+local LETTERS = { "#2FB8FF", "#FF2E88", "#DFE4FF", "#B6FF3B", "#FFC53D" } -- B-I-N-G-O, como en la partida (Hud)
+local PW, PH = BW - 40, BH - 20
+local S = PH - 28 -- el escenario, cuadrado
+local INFO_X = 14 + S + 24
+local INFO_W = PW - INFO_X - 20
+
+local veil = Ui.new("TextButton", { -- tocar fuera del panel lo cierra
+	Text = "", AutoButtonColor = false, Visible = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.night,
+	BackgroundTransparency = 0.25, ZIndex = 10, Parent = body,
+}, { Ui.corner(22) })
+local sheet = Ui.new("Frame", { Active = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(PW, PH), Parent = veil })
+local sheetStroke = Ui.surface(sheet, C.gold, Color3.fromHex("#2B3B8E"), Color3.fromHex("#121A4C"), 18)
+local stage = Ui.new("Frame", {
+	Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(S, S), BackgroundColor3 = C.night, BackgroundTransparency = 0.45,
+	ClipsDescendants = true, Parent = sheet,
+}, { Ui.corner(14) })
+local rankPill = Ui.label({
+	TextSize = 15, TextColor3 = C.ink, BackgroundTransparency = 0, AutomaticSize = Enum.AutomaticSize.X,
+	Position = UDim2.fromOffset(INFO_X, 24), Size = UDim2.fromOffset(0, 26), Parent = sheet,
+}, { Ui.round(), Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }) })
+local kindLabel = Ui.label({
+	FontFace = F.bodyBold, TextSize = 15, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+	Position = UDim2.fromOffset(INFO_X, 58), Size = UDim2.fromOffset(INFO_W, 20), Parent = sheet,
+})
+local nameLabel = Ui.label({
+	TextScaled = true, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(INFO_X, 80), Size = UDim2.fromOffset(INFO_W, 44), Parent = sheet,
+}, { Ui.new("UITextSizeConstraint", { MaxTextSize = 36 }) })
+local descLabel = Ui.label({
+	FontFace = F.body, TextSize = 19, TextColor3 = C.text, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top, Position = UDim2.fromOffset(INFO_X, 132), Size = UDim2.fromOffset(INFO_W, 110), Parent = sheet,
+})
+local noteLabel = Ui.label({
+	FontFace = F.bodyBold, TextSize = 15, TextColor3 = C.sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Bottom, Position = UDim2.fromOffset(INFO_X, PH - 112), Size = UDim2.fromOffset(INFO_W, 40), Parent = sheet,
+})
+local buttonRow = Ui.new("Frame", { Position = UDim2.fromOffset(INFO_X, PH - 64), Size = UDim2.fromOffset(INFO_W, 44), BackgroundTransparency = 1, Parent = sheet })
+local shut = Ui.button({ Text = "", Position = UDim2.fromOffset(PW - 54, 12), Size = UDim2.fromOffset(42, 42), Parent = sheet }, { Ui.round() })
+Ui.surface(shut, C.sub, Color3.fromHex("#33449A"), Color3.fromHex("#1A2360"), 21)
+Ui.label({ Text = "×", FontFace = F.number, TextSize = 26, Size = UDim2.fromScale(1, 1), Parent = shut })
+
+local viewing = nil -- el objeto que se ve
+local shown = {} -- los objetos de la pestaña, en orden: las flechas pasan por ellos
+local stageStep: ((number) -> ())? = nil -- mueve la mascota del escenario (bucle del final)
+local dragX: number? = nil -- arrastrando sobre el escenario: dónde iba el dedo o el ratón
+local turned = 0 -- giro a mano que aún no ha recogido el escenario
+
+local function emptyStage()
+	stageStep = nil
+	for _, child in stage:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
+-- Cartón de 5×5 como el de la partida, con el aspecto `theme` y sellado con `dauber`: unas casillas ya selladas y,
+-- cada poco, otra con la animación de la partida (lleno, vuelve a empezar).
+local function cardStage(theme, dauber, seed: number)
+	local rng = Random.new(seed)
+	local gap, pad = 6, 12
+	local size = math.floor((S - 60 - 2 * pad - 4 * gap) / 5.6)
+	local letters = math.floor(size * 0.6)
+	local w = 5 * size + 4 * gap + 2 * pad
+	local frame = Ui.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(w, w + letters), Parent = stage })
+	Looks.dressCard(frame, theme, theme.cell, 14)
+	local cells = {}
+	for col = 1, 5 do
+		Ui.label({
+			Text = string.sub("BINGO", col, col), TextSize = math.floor(size * 0.42), TextColor3 = C.ink, BackgroundTransparency = 0,
+			BackgroundColor3 = Color3.fromHex(LETTERS[col]), ZIndex = 2,
+			Position = UDim2.fromOffset(pad + (col - 1) * (size + gap), pad), Size = UDim2.fromOffset(size, letters - 5), Parent = frame,
+		}, { Ui.corner(7), Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(196, 198, 214)) }) })
+		local pool = {}
+		for n = (col - 1) * 15 + 1, col * 15 do
+			table.insert(pool, n)
+		end
+		for row = 1, 5 do
+			local free = col == 3 and row == 3
+			local base = if free then C.gold else theme.cell
+			local key = Ui.new("Frame", {
+				Position = UDim2.fromOffset(pad + (col - 1) * (size + gap), pad + letters + (row - 1) * (size + gap)), Size = UDim2.fromOffset(size, size),
+				BackgroundColor3 = base:Lerp(theme.panel, 0.45), ZIndex = 2, Parent = frame,
+			}, { Ui.corner(8) })
+			local face = Ui.new("Frame", { Size = UDim2.new(1, 0, 1, -3), BackgroundColor3 = base, BorderSizePixel = 0, Parent = key }, {
+				Ui.corner(8), Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(224, 227, 238)) }),
+			})
+			if free then
+				Ui.label({ Text = "★", FontFace = F.number, TextSize = math.floor(size * 0.5), TextColor3 = C.cell, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = face })
+			else
+				local value = table.remove(pool, rng:NextInteger(1, #pool))
+				table.insert(cells, {
+					key = key, face = face, stamp = Looks.stamp(dauber, face, false),
+					text = Ui.label({ Text = tostring(value), FontFace = F.number, TextSize = math.floor(size * 0.5), TextColor3 = theme.ink, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = face }),
+				})
+			end
+		end
+	end
+	local function mark(c, on: boolean) -- como paintCell en la partida: sello, número a juego y la casilla hundida
+		c.stamp.Visible = on
+		c.text.TextColor3 = if on then Looks.markText(dauber, theme.ink) else theme.ink
+		c.face.Position = UDim2.fromOffset(0, if on then 3 else 0)
+	end
+	local order = {}
+	for k = 1, #cells do
+		table.insert(order, rng:NextInteger(1, k), k)
+	end
+	local FIRST = 7
+	for k = 1, FIRST do
+		mark(cells[order[k]], true)
+	end
+	task.spawn(function()
+		local k = FIRST
+		while true do
+			task.wait(1.6)
+			if not frame.Parent then
+				return
+			end
+			k += 1
+			if k > #order then
+				for j = FIRST + 1, #order do
+					mark(cells[order[j]], false)
+				end
+				k = FIRST + 1
+			end
+			local c = cells[order[k]]
+			mark(c, true)
+			Looks.stampIn(c.stamp, c.key, dauber)
+		end
+	end)
+end
+
+-- La mascota en 3D al lado de tu personaje (sin personaje, en el menú, ella sola). Gira despacio y se gira
+-- arrastrando. Las chispas y estelas no se dibujan en un ViewportFrame: lo dice la nota.
+local SIDE = CFrame.new(2.2, 1, 0.6) -- a la derecha del personaje, como en el juego (Pets.client)
+local function petStage(item)
+	local rig = PetLooks.build(item.id)
+	if not rig then
 		return
 	end
+	PetLooks.effects(rig, false)
+	local view = Ui.new("ViewportFrame", {
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Ambient = Color3.fromRGB(170, 172, 190),
+		LightColor = Color3.fromRGB(255, 246, 232), LightDirection = Vector3.new(-0.5, -1, 0.8), Parent = stage,
+	})
+	local world = Ui.new("WorldModel", { Parent = view })
+	rig.model.Parent = world
+	local avatar: Model? = nil
+	local char = player.Character
+	if char and char:FindFirstChild("HumanoidRootPart") then
+		local archivable = char.Archivable
+		char.Archivable = true
+		avatar = char:Clone()
+		char.Archivable = archivable
+	end
+	if avatar then
+		for _, d in avatar:GetDescendants() do
+			if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ForceField") then
+				d:Destroy() -- dentro de PlayerGui un LocalScript copiado se pondría en marcha
+			elseif d:IsA("BasePart") then
+				d.Anchored = true
+			end
+		end
+		avatar.Parent = world
+	end
+	local center = Vector3.zero -- se gira alrededor del centro del grupo
+	local function place(yaw: number, t: number)
+		local turn = CFrame.new(center) * CFrame.Angles(0, yaw, 0) * CFrame.new(-center)
+		if avatar then
+			avatar:PivotTo(turn)
+			PetLooks.pose(rig, turn * SIDE, t, world)
+		else
+			PetLooks.pose(rig, turn, t, world)
+		end
+	end
+	place(0, 0)
+	local lo, hi = Vector3.one * math.huge, -Vector3.one * math.huge
+	for _, m in { avatar, rig.model } do
+		if m then
+			local box, size = m:GetBoundingBox()
+			lo, hi = lo:Min(box.Position - size / 2), hi:Max(box.Position + size / 2)
+		end
+	end
+	center = (lo + hi) / 2
+	local extent = hi - lo
+	local away = math.max(extent.X, extent.Y, extent.Z) * (if avatar then 2.3 else 2)
+	view.CurrentCamera = Ui.new("Camera", { FieldOfView = 30, CFrame = CFrame.lookAt(center + Vector3.new(0, away * 0.18, -away), center), Parent = view })
+	-- se arrastra sobre todo el escenario; mientras, no gira solo
+	local grab = Ui.new("TextButton", { Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = stage })
+	grab.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragX = input.Position.X
+		end
+	end)
+	local yaw, last = math.rad(-25), os.clock()
+	turned = 0
+	stageStep = function(now: number)
+		yaw += turned + (if dragX then 0 else (now - last) * 0.35)
+		turned, last = 0, now
+		place(yaw, now)
+	end
+end
+UserInputService.InputChanged:Connect(function(input)
+	if dragX and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		turned += (input.Position.X - dragX) * 0.012
+		dragX = input.Position.X
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragX = nil
+	end
+end)
+
+-- Con cada cambio del perfil solo se rehace esto: el botón y su nota.
+local function fillButton(p)
+	for _, child in buttonRow:GetChildren() do
+		child:Destroy()
+	end
+	itemButton(viewing, p, buttonRow, 0, 0, INFO_W)
+	local note = ""
+	if viewing.event and not owns(viewing, p) then
+		note = "Se gana jugando " .. Catalog.XMAS_GAMES .. " partidas en Navidad."
+	elseif viewing.level and not owns(viewing, p) then
+		note = "Se gana al llegar al nivel " .. viewing.level .. "."
+	elseif viewing.kind == "pet" and Catalog.rarity[viewing.rarity].index >= 4 then
+		note = "En el juego luce también sus efectos."
+	end
+	noteLabel.Text = note
+end
+
+local function closePreview()
+	if not viewing then
+		return
+	end
+	viewing, dragX = nil, nil
+	veil.Visible = false
+	emptyStage()
+	for _, child in buttonRow:GetChildren() do
+		child:Destroy()
+	end
+end
+
+function openPreview(item)
+	local p = Ui.profile() or {}
+	local rank = Catalog.rarity[item.rarity]
+	local color = Color3.fromHex(rank.color)
+	viewing = item
+	Ui.tint(sheetStroke, color)
+	rankPill.Text, rankPill.BackgroundColor3 = rank.name, color
+	kindLabel.Text = Ui.upper(Catalog.KIND_NAME[item.kind]) .. "  ·  " .. rank.hint
+	nameLabel.Text = item.name
+	descLabel.Text = item.desc or ""
+	emptyStage()
+	Ui.new("Frame", { -- foco suave del color del objeto
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(S * 0.8, S * 0.8),
+		BackgroundColor3 = Color3.fromHex(if item.kind == "card" then item.cell else item.color), BackgroundTransparency = 0.88, BorderSizePixel = 0, Parent = stage,
+	}, { Ui.round() })
+	if item.kind == "dauber" then
+		cardStage(Looks.card(p), item, ORDER[item])
+	elseif item.kind == "card" then
+		cardStage(Looks.theme(item), Looks.dauber(p), ORDER[item])
+	else
+		petStage(item)
+	end
+	fillButton(p)
+	if not veil.Visible then
+		veil.Visible = true
+		Ui.pop(sheet, 0, 0.9)
+	end
+end
+
+local function step(by: number)
+	local i = table.find(shown, viewing)
+	if i then
+		Audio.play("click")
+		openPreview(shown[(i - 1 + by) % #shown + 1])
+	end
+end
+-- flechas a los lados del escenario (el chevron de Ui apunta abajo: girado, a un lado o al otro)
+for _, a in { { x = 22, rotation = 90, by = -1 }, { x = 14 + S - 52, rotation = -90, by = 1 } } do
+	local b = Ui.button({
+		Text = "", Position = UDim2.fromOffset(a.x, 14 + S / 2 - 22), Size = UDim2.fromOffset(44, 44), BackgroundColor3 = C.panel, ZIndex = 3, Parent = sheet,
+	}, { Ui.round(), Ui.stroke(Color3.new(1, 1, 1), 1.5, 0.7) })
+	Ui.icon("chevron", 24, C.text, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Rotation = a.rotation, Parent = b })
+	b.Activated:Connect(function()
+		step(a.by)
+	end)
+end
+veil.Activated:Connect(closePreview)
+shut.Activated:Connect(closePreview)
+
+-- Vacía la lista: las tarjetas y sus mascotas en 3D se destruyen con ella.
+local function clear()
+	table.clear(spinning)
+	rows = 0
 	for _, child in list:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
 		end
 	end
+end
+
+function render()
+	if not gui.Enabled then
+		return
+	end
+	clear()
+	shown = {}
 	local p = Ui.profile() or {}
 	for key, b in tabButtons do
 		b.BackgroundTransparency = if key == tab then 0 else 1
 		b.BackgroundColor3 = C.lime
 		b.TextColor3 = if key == tab then C.ink else C.sub
 	end
-	if tab == "dauber" or tab == "card" then
-		grid.CellSize = UDim2.fromOffset(200, 228)
+	if tab == "boost" then
+		local grid = section(BOOST_W, BOOST_H)
+		for i, b in BOOSTS do
+			boostCard(b, i, p, grid)
+		end
+	elseif tab == "vip" then
+		vipCard(p, section(BW - 56, 310))
+	else -- marcadores, cartones o mascotas: un grupo por rango, de NORMAL a LEGENDARIO, y por precio dentro de cada uno
 		local event = Catalog.christmas() -- lo de un evento solo sale mientras dura (o si ya es tuyo)
-		for i, item in Catalog.ITEMS do
-			if item.kind == tab and (not item.event or event or (p.owned and p.owned[item.id])) then
-				itemCard(item, i, p)
+		for _, r in Catalog.RARITIES do
+			local items = {}
+			for _, item in Catalog.ITEMS do
+				if item.kind == tab and item.rarity == r.key and (not item.event or event or (p.owned and p.owned[item.id])) then
+					table.insert(items, item)
+				end
+			end
+			if #items > 0 then
+				table.sort(items, function(a, b)
+					local pa, pb = price(a), price(b)
+					return if pa ~= pb then pa < pb else ORDER[a] < ORDER[b]
+				end)
+				header(r)
+				local grid = section(CARD_W, CARD_H)
+				for k, item in items do
+					itemCard(item, k, p, grid)
+					table.insert(shown, item)
+				end
 			end
 		end
-	elseif tab == "boost" then
-		grid.CellSize = UDim2.fromOffset(BOOST_W, BOOST_H)
-		for i, b in BOOSTS do
-			boostCard(b, i, p)
-		end
-	else
-		grid.CellSize = UDim2.fromOffset(BW - 56, 310)
-		vipCard(p)
 	end
+	if viewing then
+		fillButton(p) -- la vista previa abierta sigue abierta; solo cambia su botón
+	end
+end
+
+-- Cambia de pestaña y vuelve arriba de la lista.
+function show(key: string)
+	closePreview()
+	tab = key
+	list.CanvasPosition = Vector2.zero
+	render()
 end
 
 for key, b in tabButtons do
 	b.Activated:Connect(function()
-		tab = key
 		Audio.play("click")
-		render()
+		show(key)
 	end)
 end
 gui:GetPropertyChangedSignal("Enabled"):Connect(function()
 	if gui.Enabled then
-		local wanted = gui:GetAttribute("Tab") -- quien abre la tienda puede pedir una pestaña (p. ej. la silla VIP)
-		if wanted then
-			tab = wanted
-			gui:SetAttribute("Tab", nil)
-		end
 		Audio.play("open")
-		render()
+		-- quien abre la tienda puede pedir una pestaña (la silla VIP) o la vista previa de un objeto (NIVELES)
+		local item = Catalog.itemById[gui:GetAttribute("Preview") or ""]
+		show(if item then item.kind else gui:GetAttribute("Tab") or tab)
+		gui:SetAttribute("Tab", nil)
+		gui:SetAttribute("Preview", nil)
+		if item then
+			openPreview(item)
+		end
+	else
+		closePreview()
+		clear() -- cerrada no se queda nada girando
 	end
 end)
 Ui.onProfile(render)
+
+-- Las mascotas de la tienda giran despacio, 30 veces por segundo: la de la vista previa o, si no está abierta, las que
+-- se ven en la lista.
+local nextSpin = 0
+RunService.RenderStepped:Connect(function()
+	local now = os.clock()
+	if now < nextSpin or (#spinning == 0 and not stageStep) then
+		return
+	end
+	nextSpin = now + 1 / 30
+	if stageStep then
+		stageStep(now)
+		return
+	elseif veil.Visible then
+		return
+	end
+	local top = list.AbsolutePosition.Y
+	local bottom = top + list.AbsoluteSize.Y
+	for _, s in spinning do
+		local y = s.view.AbsolutePosition.Y
+		if y + s.view.AbsoluteSize.Y > top and y < bottom then
+			PetLooks.pose(s.rig, CFrame.Angles(0, now * 0.5 + s.phase, 0), now + s.phase, s.world)
+		end
+	end
+end)

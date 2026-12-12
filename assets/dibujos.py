@@ -4,6 +4,7 @@
 # Cada dibujo es un SVG escrito a mano (contorno oscuro, colores con degradado y un brillo) que resvg pasa a PNG
 # de 256×256 en assets/iconos/. Uso: python3 assets/dibujos.py [hoja.png]  (la hoja es una muestra de todos).
 # Para subirlos, Studio (con Vinegar) solo ve ~/Documentos y ~/Imágenes: se copian a ~/Imágenes/bingo-master.
+import base64
 import math
 import os
 import subprocess
@@ -12,6 +13,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEST = os.path.join(HERE, 'iconos')
+RENDERS = os.path.join(HERE, 'renders')  # mascotas 3D fotografiadas en Studio sobre verde, ya sin fondo
 OUT, SW = '#20183F', 9  # color y grosor del contorno
 
 PAL = {  # degradados: (arriba, abajo)
@@ -42,6 +44,7 @@ PAL = {  # degradados: (arriba, abajo)
     'fire1': ('#FF6A3D', '#FFA12E'),
     'fire2': ('#FFB33C', '#FFE25A'),
     'lime': ('#DDFF8F', '#7CC41A'),
+    'sakura': ('#FFE6F1', '#FF9CC4'),
 }
 
 
@@ -741,6 +744,230 @@ def sello_copo(c: str) -> str:  # copo de nieve grueso con el centro grande, don
     return blob(arms + ['<circle cx="128" cy="128" r="58"/>'], c) + f'<circle cx="128" cy="128" r="46" fill="{shade(c, 0.5)}" fill-opacity="0.6"/>' + SHEEN
 
 
+def sello_aurora(c: str) -> str:  # noche azul con cintas de aurora (menta, turquesa, violeta) y estrellas
+    sky = ('<defs><radialGradient id="noche" cx="0.5" cy="0.42" r="0.62"><stop offset="0" stop-color="#2E55B0"/>'
+           '<stop offset="1" stop-color="#0E1A4E"/></radialGradient><clipPath id="disco"><circle cx="128" cy="128" r="116"/></clipPath>'
+           '<filter id="velo" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter></defs>')
+    ribbons = ''.join(f'<path d="{d}" fill="none" stroke="{col}" stroke-opacity="{o}" stroke-width="{w}" stroke-linecap="round" filter="url(#velo)"/>'
+                      for d, col, o, w in (('M -10,96 C 50,42 110,124 170,72 S 250,62 270,42', '#7DFFC8', 0.8, 28),
+                                           ('M -10,138 C 60,96 120,166 180,118 S 250,106 270,90', '#3FE0E8', 0.5, 20),
+                                           ('M -10,184 C 50,156 120,206 180,166 S 250,156 270,146', '#B48CFF', 0.65, 26)))
+    stars = ''.join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="#FFFFFF" fill-opacity="{o}"/>'
+                    for x, y, r, o in ((60, 58, 3, 0.9), (192, 44, 2.5, 0.8), (212, 194, 3, 0.85), (66, 206, 2, 0.7),
+                                       (128, 26, 2, 0.6), (36, 146, 2, 0.6), (224, 124, 2, 0.7), (150, 222, 2, 0.6)))
+    return (sky + '<g clip-path="url(#disco)"><circle cx="128" cy="128" r="116" fill="url(#noche)"/>' + ribbons + stars + '</g>'
+            + f'<circle cx="128" cy="128" r="116" fill="none" stroke="{shade(c, -0.45)}" stroke-width="6"/>'
+            + sparkle(188, 78, 13, '#FFFFFF', 0) + SHEEN)
+
+
+FLAME = ('M 128,246 C 66,246 28,202 32,152 C 36,108 64,84 72,40 C 88,70 96,84 100,98 C 104,64 116,34 128,6 '
+         'C 140,34 152,64 156,98 C 160,84 168,70 184,40 C 192,84 220,108 224,152 C 228,202 190,246 128,246 Z')
+
+
+def sello_fenix(c: str) -> str:  # pluma de fuego: llama de tres lenguas, más clara por dentro (ahí va el número)
+    inner = f'<path d="{FLAME}" transform="translate(128 196) scale(0.7) translate(-128 -196)" fill="url(#fire2_b)"/>'
+    core = f'<path d="{FLAME}" transform="translate(128 214) scale(0.42) translate(-128 -214)" fill="#FFF4B8" fill-opacity="0.9"/>'
+    return blob([f'<path d="{FLAME}"/>'], c, 10) + inner + core + hl('M 70,150 C 72,122 86,104 96,92', 8, 0.5) + SHEEN
+
+
+def sello_cristal(c: str) -> str:  # estrella de cristal de cinco puntas con facetas rosa y lila (gira sobre su centro)
+    R, r = 122, 60
+    tips = [(128 + R * math.cos(math.radians(-90 + 72 * k)), 128 + R * math.sin(math.radians(-90 + 72 * k))) for k in range(5)]
+    vals = [(128 + r * math.cos(math.radians(-54 + 72 * k)), 128 + r * math.sin(math.radians(-54 + 72 * k))) for k in range(5)]
+    out = ''
+    for k in range(5):
+        t, prev, nxt = tips[k], vals[k - 1], vals[k]
+        out += f'<polygon points="{pts((128, 128), prev, t)}" fill="#FFD6EE"/><polygon points="{pts((128, 128), t, nxt)}" fill="#C7A2FF"/>'
+    star = pts(*[q for pair in zip(tips, vals) for q in pair])
+    out += f'<polygon points="{pts(*[(128 + 0.62 * (x - 128), 128 + 0.62 * (y - 128)) for x, y in vals])}" fill="#FFFFFF" fill-opacity="0.55"/>'
+    out += ''.join(f'<path d="M 128,128 L {x:.1f},{y:.1f}" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="3"/>' for x, y in tips)
+    out += f'<polygon points="{star}" fill="none" stroke="{shade(c, -0.42)}" stroke-width="7" stroke-linejoin="round"/>'
+    return out + sparkle(tips[1][0] - 16, tips[1][1] + 10, 13, '#FFFFFF', 0)
+
+
+def sello_medalla(c: str) -> str:  # medalla de oro con su cinta azul: el número va en la cara clara del centro
+    rim, blue = shade(c, -0.3), '#3F8CFF'
+    straps = ''.join(f'<polygon points="{pts(*q)}" fill="{blue}" stroke="{shade(blue, -0.35)}" stroke-width="8" stroke-linejoin="round"/>'
+                     for q in (((54, 4), (104, 4), (146, 86), (104, 102)), ((202, 4), (152, 4), (110, 86), (152, 102))))
+    beads = ''.join(f'<circle cx="{128 + 90 * math.cos(math.radians(k * 18)):.1f}" cy="{148 + 90 * math.sin(math.radians(k * 18)):.1f}" r="4.5" '
+                    f'fill="{shade(c, 0.55)}"/>' for k in range(20))
+    return (straps + hl('M 79,8 L 122,90', 8, 0.6) + hl('M 177,8 L 134,90', 8, 0.6)
+            + ink(c) + f'<circle cx="128" cy="148" r="102" fill="url(#ink)" stroke="{rim}" stroke-width="8"/>' + beads
+            + f'<circle cx="128" cy="148" r="74" fill="{shade(c, 0.5)}" stroke="{rim}" stroke-width="5"/>' + SHEEN)
+
+
+def sello_trofeo(c: str) -> str:  # copa de campeón: el número va en la copa, sobre una cara más clara
+    cup = '<path d="M 56,34 L 200,34 C 200,128 176,164 128,170 C 80,164 56,128 56,34 Z"/>'
+    parts = ['<rect x="42" y="22" width="172" height="26" rx="13"/>', '<rect x="110" y="160" width="36" height="40" rx="8"/>',
+             '<rect x="78" y="192" width="100" height="24" rx="9"/>', '<rect x="58" y="210" width="140" height="40" rx="11"/>']
+    handles = [('tube', 'M 62,58 C 8,54 10,134 78,140', 18), ('tube', 'M 194,58 C 248,54 246,134 178,140', 18)]
+    return (blob(handles + [cup] + parts, c)
+            + f'<ellipse cx="128" cy="104" rx="56" ry="52" fill="{shade(c, 0.55)}" fill-opacity="0.7"/>'
+            + f'<rect x="100" y="222" width="56" height="16" rx="5" fill="{shade(c, 0.6)}" fill-opacity="0.85"/>' + SHEEN)
+
+
+def sello_cometa(c: str) -> str:  # cometa: cabeza redonda (ahí va el número) y una cola de luz hacia abajo a la izquierda
+    tail = ('<defs><linearGradient id="cola" gradientUnits="userSpaceOnUse" x1="142" y1="116" x2="8" y2="250">'
+            f'<stop offset="0" stop-color="{c}"/><stop offset="0.55" stop-color="{shade(c, 0.25)}" stop-opacity="0.75"/>'
+            f'<stop offset="1" stop-color="{shade(c, 0.5)}" stop-opacity="0"/></linearGradient>'
+            '<filter id="estela" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2"/></filter></defs>'
+            '<path d="M 84,58 C 62,118 34,186 6,250 C 72,224 140,200 200,174 Z" fill="url(#cola)" filter="url(#estela)"/>')
+    line = f'fill="none" stroke="{shade(c, -0.2)}" stroke-width="6" stroke-linecap="round"'  # rayas de la cola: se ven en una casilla blanca
+    streaks = (f'<path d="M 72,148 C 54,180 36,210 20,236" {line} stroke-opacity="0.55"/>'
+               f'<path d="M 124,186 C 94,206 64,224 38,240" {line} stroke-opacity="0.45"/>')
+    dots = ''.join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{shade(c, -0.15)}" fill-opacity="{o}"/>'
+                   for x, y, r, o in ((40, 200, 5, 0.7), (82, 218, 4, 0.6), (28, 160, 4, 0.5), (108, 238, 3, 0.5)))
+    return (tail + streaks + dots + ink(c) + f'<circle cx="142" cy="116" r="82" fill="url(#ink)" stroke="{shade(c, -0.3)}" stroke-width="8"/>'
+            + f'<circle cx="136" cy="122" r="58" fill="{shade(c, 0.6)}" fill-opacity="0.75"/>' + SHEEN)
+
+
+def bez(p0, p1, p2, p3, t: float):  # punto de una curva de Bézier cúbica y el ángulo de su tangente (grados)
+    u = 1 - t
+    x = u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0]
+    y = u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1]
+    dx = 3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0])
+    dy = 3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1])
+    return x, y, math.degrees(math.atan2(dy, dx))
+
+
+def sello_bola_maestra(c: str) -> str:  # bola de bingo de oro con laurel: el número va en su cara blanca
+    leaf, dark = '#4CC47A', '#1C7445'
+    laurel = ''
+    for side in (-1, 1):
+        curve = ((128 + side * 10, 244), (128 + side * 84, 236), (128 + side * 122, 186), (128 + side * 112, 92))
+        laurel += f'<path d="M {curve[0][0]},{curve[0][1]} C {curve[1][0]},{curve[1][1]} {curve[2][0]},{curve[2][1]} {curve[3][0]},{curve[3][1]}" fill="none" stroke="{dark}" stroke-width="8" stroke-linecap="round"/>'
+        for k in range(6):
+            x, y, a = bez(*curve, 0.12 + k * 0.165)
+            for out in (-1, 1):  # una hoja a cada lado del tallo
+                laurel += (f'<ellipse cx="0" cy="0" rx="19" ry="8.5" transform="translate({x:.1f} {y:.1f}) rotate({a + out * 38:.1f}) translate(14 0)" '
+                           f'fill="{leaf}" stroke="{dark}" stroke-width="4"/>')
+    ball = (ink(c) + f'<circle cx="128" cy="122" r="90" fill="url(#ink)" stroke="{shade(c, -0.32)}" stroke-width="8"/>'
+            + f'<circle cx="128" cy="124" r="56" fill="#FFFDF4" stroke="{shade(c, -0.15)}" stroke-width="6"/>'
+            + '<ellipse cx="84" cy="70" rx="26" ry="11" transform="rotate(-38 84 70)" fill="#FFFFFF" fill-opacity="0.55"/>')
+    star = f'<polygon points="{star_pts(128, 22, 17, 8)}" fill="{shade(c, 0.35)}" stroke="{shade(c, -0.32)}" stroke-width="4" stroke-linejoin="round"/>'
+    return laurel + ball + star
+
+
+def supernova_nucleo(c: str) -> str:  # el sol de la Supernova: blanco en el centro, oro y naranja en el borde
+    return ('<defs><radialGradient id="sol" cx="0.42" cy="0.4" r="0.62"><stop offset="0" stop-color="#FFFFFF"/>'
+            '<stop offset="0.35" stop-color="#FFF3B0"/><stop offset="0.75" stop-color="#FFC53D"/><stop offset="1" stop-color="#FF8A2A"/></radialGradient>'
+            '<filter id="aura" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter></defs>'
+            '<circle cx="128" cy="128" r="112" fill="#FFD45E" fill-opacity="0.45" filter="url(#aura)"/>'
+            f'<circle cx="128" cy="128" r="100" fill="url(#sol)" stroke="{shade(c, -0.35)}" stroke-width="6"/>' + SHEEN)
+
+
+def supernova_rayos(c: str) -> str:  # la corona de rayos que gira detrás del sol (el centro, vacío)
+    rays = ''
+    for k in range(12):
+        a, long = math.radians(k * 30), k % 2 == 0
+        ro, half = (124, math.radians(9)) if long else (104, math.radians(6.5))
+        ri = 62
+        rays += f'<polygon points="{pts((128 + ri * math.cos(a - half), 128 + ri * math.sin(a - half)), (128 + ro * math.cos(a), 128 + ro * math.sin(a)), (128 + ri * math.cos(a + half), 128 + ri * math.sin(a + half)))}"/>'
+    return ('<defs><radialGradient id="rayo" gradientUnits="userSpaceOnUse" cx="128" cy="128" r="124"><stop offset="0.5" stop-color="#FFE27A"/>'
+            '<stop offset="0.8" stop-color="#FF9A3D"/><stop offset="1" stop-color="#FF6FA8"/></radialGradient>'
+            '<filter id="aro" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs>'
+            '<circle cx="128" cy="128" r="70" fill="none" stroke="#FFE9A0" stroke-opacity="0.7" stroke-width="16" filter="url(#aro)"/>'
+            + rays.replace('/>', f' fill="url(#rayo)" stroke="{shade(c, -0.25)}" stroke-width="3" stroke-linejoin="round"/>'))
+
+
+def destello() -> str:  # brillo blanco de cuatro puntas con halo (se tiñe en el juego: titilan en sellos, cartones y mascotas)
+    return ('<defs><filter id="halo" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter></defs>'
+            '<circle cx="128" cy="128" r="54" fill="#FFFFFF" fill-opacity="0.55" filter="url(#halo)"/>'
+            + sparkle(128, 128, 120, '#FFFFFF', 0) + '<circle cx="128" cy="128" r="16" fill="#FFFFFF"/>')
+
+
+def flor_cerezo(cx: float, cy: float, r: float, rot: float) -> str:
+    petal = (f'M 0,0 C {-r * 0.62},{-r * 0.3} {-r * 0.56},{-r * 0.96} {-r * 0.18},{-r} L 0,{-r * 0.84} L {r * 0.18},{-r} '
+             f'C {r * 0.56},{-r * 0.96} {r * 0.62},{-r * 0.3} 0,0 Z')
+    petals = [f'<path d="{petal}" transform="translate({cx} {cy}) rotate({rot + k * 72})"/>' for k in range(5)]
+    stamens = ''.join(f'<circle cx="{cx + r * 0.36 * math.cos(math.radians(rot + k * 72 + 36)):.1f}" cy="{cy + r * 0.36 * math.sin(math.radians(rot + k * 72 + 36)):.1f}" r="{r * 0.07:.1f}" fill="#E0457E"/>'
+                      for k in range(5))
+    return (union(petals, 'url(#sakura)', 7) + f'<circle cx="{cx}" cy="{cy}" r="{r * 0.2:.1f}" fill="url(#yellow_b)" {s(4)}/>' + stamens
+            + hl(f'M {cx - r * 0.5:.1f},{cy - r * 0.62:.1f} q {r * 0.18:.1f},{-r * 0.2:.1f} {r * 0.4:.1f},{-r * 0.2:.1f}', 6, 0.7))
+
+
+def cerezo():  # rama con tres flores de cerezo (la esquina del cartón Jardín de Cerezos)
+    branch = tube('M 22,226 C 70,196 116,160 230,48', 18, 'url(#brown)') + tube('M 118,158 C 142,178 166,196 214,204', 12, 'url(#brown)')
+    return (branch + flor_cerezo(176, 86, 56, 8) + flor_cerezo(88, 152, 50, -14) + flor_cerezo(206, 196, 36, 20)
+            + f'<ellipse cx="44" cy="198" rx="14" ry="18" transform="rotate(-40 44 198)" fill="url(#sakura)" {s(6)}/>')
+
+
+def noria():  # noria de feria con cabinas de colores (la esquina del cartón Feria)
+    cx, cy, R = 128, 108, 88
+    legs = tube(f'M {cx},{cy} L 64,236', 15, 'url(#steel)') + tube(f'M {cx},{cy} L 192,236', 15, 'url(#steel)') + tube('M 44,238 L 212,238', 13, 'url(#steel)')
+    spokes = ''.join(f'<path d="M {cx},{cy} L {cx + R * math.cos(math.radians(k * 45)):.1f},{cy + R * math.sin(math.radians(k * 45)):.1f}" '
+                     'stroke="#E4EBFA" stroke-width="6" stroke-linecap="round"/>' for k in range(8))
+    wheel = (f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="{OUT}" stroke-width="24"/>'
+             f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="url(#pink)" stroke-width="10"/>'
+             f'<circle cx="{cx}" cy="{cy}" r="{R * 0.56:.1f}" fill="none" stroke="#E4EBFA" stroke-width="5"/>')
+    cabins = ''.join(f'<rect x="{cx + R * math.cos(math.radians(k * 45 + 22.5)) - 16:.1f}" y="{cy + R * math.sin(math.radians(k * 45 + 22.5)) - 6:.1f}" '
+                     f'width="32" height="26" rx="9" fill="url(#{("red", "blue", "gold", "green")[k % 4]}_b)" {s(6)}/>' for k in range(8))
+    return (legs + spokes + wheel + cabins + f'<circle cx="{cx}" cy="{cy}" r="17" fill="url(#gold_b)" {s(6)}/>'
+            + hl(f'M {cx - 74},{cy - 40} A 84,84 0 0 1 {cx - 34},{cy - 77}', 7, 0.6))
+
+
+def serpentinas():  # cono de fiesta que suelta serpentinas y confeti (la esquina del cartón Fiesta)
+    cone = (f'<polygon points="{pts((28, 234), (72, 104), (154, 186))}" fill="url(#purple)" {s()}/>'
+            + f'<path d="M 46,180 L 104,236 M 58,142 L 126,212" stroke="url(#gold)" stroke-width="9"/>'
+            + f'<ellipse cx="113" cy="145" rx="58" ry="16" transform="rotate(45 113 145)" fill="url(#pink)" {s(7)}/>')
+    ribbons = (tube('M 116,140 C 120,90 178,116 170,70 C 164,38 200,24 228,34', 11, 'url(#cyan)')
+               + tube('M 124,150 C 166,140 196,188 232,158', 11, 'url(#lime)')
+               + tube('M 108,132 C 92,96 122,58 102,24', 11, 'url(#gold)'))
+    confetti = ''.join(f'<rect x="{x - 7}" y="{y - 4}" width="14" height="8" rx="2" transform="rotate({a} {x} {y})" fill="url(#{col}_b)" {s(3)}/>'
+                       for x, y, a, col in ((150, 34, 30, 'pink'), (212, 96, -20, 'blue'), (62, 50, 50, 'lime'), (196, 208, 15, 'gold'), (236, 60, 70, 'pink')))
+    dots = ''.join(f'<circle cx="{x}" cy="{y}" r="7" fill="url(#{col}_b)" {s(3)}/>' for x, y, col in ((178, 150, 'gold'), (134, 52, 'blue'), (226, 124, 'pink')))
+    return cone + ribbons + confetti + dots + hl('M 60,176 L 82,118', 7, 0.5)
+
+
+def planeta():  # planeta con anillo y estrellas (la esquina del cartón Cosmos)
+    ring = 'translate(128 136) rotate(-18)'
+    back = (f'<ellipse cx="0" cy="0" rx="118" ry="32" transform="{ring}" fill="none" stroke="{OUT}" stroke-width="22"/>'
+            f'<ellipse cx="0" cy="0" rx="118" ry="32" transform="{ring}" fill="none" stroke="url(#orange)" stroke-width="10"/>')
+    globe = ('<defs><clipPath id="globo"><circle cx="128" cy="128" r="70"/></clipPath></defs>'
+             f'<circle cx="128" cy="128" r="70" fill="url(#purple)" {s()}/>'
+             '<g clip-path="url(#globo)"><path d="M 50,104 C 100,92 156,118 210,100" fill="none" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="12"/>'
+             '<path d="M 50,150 C 100,140 156,166 210,150" fill="none" stroke="#3A1E8C" stroke-opacity="0.35" stroke-width="14"/></g>'
+             + hl('M 82,96 A 54,54 0 0 1 116,66', 9, 0.6))
+    front = (f'<path d="M -118,0 A 118,32 0 0 0 118,0" transform="{ring}" fill="none" stroke="{OUT}" stroke-width="22" stroke-linecap="round"/>'
+             f'<path d="M -118,0 A 118,32 0 0 0 118,0" transform="{ring}" fill="none" stroke="url(#orange)" stroke-width="10" stroke-linecap="round"/>')
+    return back + globe + front + sparkle(40, 44, 16, '#FFF1B0') + sparkle(222, 214, 12, '#FFF1B0') + sparkle(214, 44, 9, '#FFFFFF')
+
+
+ESQUINAS = [('noria', noria), ('serpentinas', serpentinas), ('planeta', planeta)]  # dibujos de la esquina de los cartones de nivel
+
+
+def producto_supernova() -> str:  # icono del producto Marcador Supernova: el sello sobre una casilla
+    return (fondo() + f'<rect x="44" y="44" width="168" height="168" rx="30" fill="url(#white)" {s(7)}/>'
+            + f'<g transform="translate(128 128) scale(0.6) translate(-128 -128)">{supernova_rayos("#FFC53D")}</g>'
+            + f'<g transform="translate(128 128) scale(0.36) translate(-128 -128)">{supernova_nucleo("#FFC53D")}</g>'
+            + sparkle(210, 50, 18, '#FFE9A0', 0) + sparkle(50, 210, 11, '#FFE9A0', 0))
+
+
+def producto_corona_real() -> str:  # icono del producto Cartón Corona Real: el cartón granate y oro con su corona
+    cells = ''.join(f'<rect x="{62 + 46 * (k % 3)}" y="{88 + 40 * (k // 3)}" width="38" height="32" rx="7" fill="#FFF4E0" stroke="#3A0716" stroke-opacity="0.35" stroke-width="2"/>'
+                    for k in range(9))
+    marks = ''.join(f'<circle cx="{81 + 46 * (k % 3)}" cy="{104 + 40 * (k // 3)}" r="12" fill="url(#gold_b)"/>' for k in (0, 4, 8))
+    return (fondo() + '<defs><linearGradient id="granate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9A2A50"/>'
+            '<stop offset="1" stop-color="#4A0A1E"/></linearGradient></defs>'
+            + f'<rect x="44" y="62" width="168" height="160" rx="22" fill="url(#granate)" {s(8)}/>'
+            + '<rect x="50" y="68" width="156" height="148" rx="17" fill="none" stroke="url(#gold)" stroke-width="5"/>'
+            + cells + marks
+            + f'<g transform="translate(176 64) rotate(12) scale(0.42) translate(-128 -128)">{corona()}</g>'
+            + sparkle(40, 48, 12, '#FFE9A0', 0) + sparkle(224, 214, 10, '#FFE9A0', 0) + sparkle(70, 232, 8, '#FFE9A0', 0))
+
+
+def producto_mascota(nombre: str) -> str:  # icono del producto de una mascota legendaria: su foto 3D como pegatina
+    from PIL import Image
+    path = os.path.join(RENDERS, f'mascota-{nombre}.png')
+    w, h = Image.open(path).size
+    with open(path, 'rb') as f:
+        data = base64.b64encode(f.read()).decode()
+    k = 220 / max(w, h)  # acabado() la encaja luego en su caja
+    foto = f'<image x="{128 - w * k / 2:.1f}" y="{128 - h * k / 2:.1f}" width="{w * k:.1f}" height="{h * k:.1f}" href="data:image/png;base64,{data}"/>'
+    return (fondo() + acabado(foto)
+            + sparkle(36, 40, 13, '#FFE9A0', 0) + sparkle(222, 218, 10, '#FFE9A0', 0) + sparkle(214, 36, 8, '#FFE9A0', 0))
+
+
 SELLOS = [  # (archivo, dibujo, color del marcador en Catalog)
     ('clasico', sello_punto, '#FF2E88'), ('lima', sello_punto, '#B6FF3B'), ('cielo', sello_punto, '#2FB8FF'),
     ('sol', sello_punto, '#FF8A3D'), ('estrella', sello_estrella, '#FFC53D'), ('corazon', sello_corazon, '#FF4F7B'),
@@ -749,6 +976,10 @@ SELLOS = [  # (archivo, dibujo, color del marcador en Catalog)
     ('flor', sello_flor, '#FF7EC4'), ('trebol', sello_trebol, '#3CC46A'), ('luna', sello_luna, '#FFD84A'),
     ('rayo', sello_rayo, '#FFC93A'), ('burbuja', sello_burbuja, '#9DE7FF'), ('huella', sello_huella, '#C98B5E'),
     ('arcoiris', sello_arcoiris, '#FFE07A'), ('copo', sello_copo, '#7FD8FF'),
+    ('aurora', sello_aurora, '#3D7BD9'), ('fenix', sello_fenix, '#FF8A2A'), ('cristal', sello_cristal, '#FF9AD8'),
+    ('supernova', supernova_nucleo, '#FFC53D'), ('supernova-rayos', supernova_rayos, '#FFC53D'),
+    ('medalla', sello_medalla, '#FFB020'), ('trofeo', sello_trofeo, '#FFC53D'), ('cometa', sello_cometa, '#7FD8FF'),
+    ('bola-maestra', sello_bola_maestra, '#FFC53D'),
 ]
 
 
@@ -912,12 +1143,20 @@ def main():
     made.append(render('aplauso', acabado(aplauso())))
     for name, draw, color in SELLOS:
         made.append(render(f'sello-{name}', draw(color)))
+    made.append(render('destello', destello()))
+    made.append(render('cerezo', acabado(cerezo())))
+    for name, draw in ESQUINAS:
+        made.append(render(f'esquina-{name}', acabado(draw())))
     made.append(render('pase-vip', pase_vip(), 512))
+    made.append(render('producto-supernova', producto_supernova(), 512))
+    made.append(render('producto-corona-real', producto_corona_real(), 512))
     made.append(render('producto-galaxia', producto_galaxia(), 512))
     made.append(render('icono-juego', icono_juego(), 512))
+    made.append(render('producto-ballena', producto_mascota('ballena'), 512))
+    made.append(render('producto-leon', producto_mascota('leon'), 512))
     for name, draw in INSIGNIAS:
         made.append(render(f'insignia-{name}', draw(), 512))
-    assert len(made) == 36 + 2 + 20 + 3 + len(INSIGNIAS), len(made)
+    assert len(made) == 36 + 2 + len(SELLOS) + 2 + len(ESQUINAS) + 7 + len(INSIGNIAS), len(made)
     print(f'{len(made)} dibujos en {DEST}')
     if len(sys.argv) > 1:  # hoja de muestra: grande sobre el color de una casilla y pequeña como en un móvil
         from PIL import Image

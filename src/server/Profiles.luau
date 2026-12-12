@@ -81,6 +81,7 @@ local function publish(player: Player)
 		view[k] = v
 	end
 	player:SetAttribute("Profile", HttpService:JSONEncode(view))
+	player:SetAttribute("Pet", s.data.equipped.pet) -- todos los clientes dibujan la mascota de cada jugador (Pets.client)
 end
 
 -- Abre la sesión en el DataStore: devuelve lo guardado (nil si es nuevo) y si se pudo abrir.

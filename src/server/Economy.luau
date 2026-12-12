@@ -137,10 +137,34 @@ function Economy.badge(player: Player, key: string)
 	end)
 end
 
+-- Paga los premios de nivel (Catalog.levelReward) que falten hasta d.level; d.levelReward = último nivel pagado.
+-- Un perfil de antes (sin levelReward) recibe solo los objetos y las gemas extra de los niveles que ya tenía: sus
+-- monedas ya las pagó la regla de antes (50 por nivel). Sin el bono VIP. Devuelve lo que dio.
+local function settleLevels(d): { coins: number, gems: number, items: { any } }
+	local paid = { coins = 0, gems = 0, items = {} }
+	local currency = d.levelReward ~= nil
+	for level = (d.levelReward or 1) + 1, d.level do
+		local r = Catalog.levelReward(level)
+		local coins = if currency then r.coins else 0
+		local gems = if currency then r.gems else r.gems - Catalog.LEVEL_GEMS
+		d.coins += coins
+		d.gems += gems
+		paid.coins += coins
+		paid.gems += gems
+		if r.item and not d.owned[r.item.id] then
+			d.owned[r.item.id] = true
+			table.insert(paid.items, r.item)
+		end
+	end
+	d.levelReward = math.max(d.levelReward or 1, d.level)
+	return paid
+end
+
 -- Monedas y XP por jugar (con el VIP y Monedas x2). Devuelve monedas dadas, XP y si subió de nivel.
 -- sku = de dónde salen, para la analítica (Etapa1, Partida…).
 function Economy.reward(player: Player, coins: number, xp: number, sku: string): (number, number, boolean)
-	local given, levelUp, bonus, balance, level = 0, false, 0, 0, 0
+	local given, levelUp, balance, gemBalance, level = 0, false, 0, 0, 0
+	local paid = { coins = 0, gems = 0 }
 	Profiles.update(player, function(d)
 		refresh(player, d)
 		local mult = 1 + (if Economy.hasPass(player, "vip") then Catalog.VIP_BONUS else 0)
@@ -154,15 +178,15 @@ function Economy.reward(player: Player, coins: number, xp: number, sku: string):
 		while d.xp >= Catalog.xpToNext(d.level) do
 			d.xp -= Catalog.xpToNext(d.level)
 			d.level += 1
-			d.coins += Catalog.LEVEL_COINS
-			bonus += Catalog.LEVEL_COINS
 			levelUp = true
 		end
-		balance, level = d.coins, d.level
+		paid = settleLevels(d)
+		balance, gemBalance, level = d.coins, d.gems, d.level
 	end)
 	local gameplay = Enum.AnalyticsEconomyTransactionType.Gameplay
-	Analytics.economy(player, true, "Monedas", given, balance - bonus, gameplay, sku)
-	Analytics.economy(player, true, "Monedas", bonus, balance, gameplay, "SubirNivel")
+	Analytics.economy(player, true, "Monedas", given, balance - paid.coins, gameplay, sku)
+	Analytics.economy(player, true, "Monedas", paid.coins, balance, gameplay, "SubirNivel")
+	Analytics.economy(player, true, "Gemas", paid.gems, gemBalance, gameplay, "SubirNivel")
 	if level >= 10 then
 		Economy.badge(player, "level10")
 	end
@@ -312,11 +336,15 @@ function Economy.buy(player: Player, id: string): (boolean, string?)
 	return ok, message
 end
 
+-- id = "" quita la mascota (es lo único que se puede llevar sin nada puesto).
 function Economy.equip(player: Player, id: string): (boolean, string?)
 	local item = Catalog.itemById[id]
 	local ok = false
 	Profiles.update(player, function(d)
-		if item and owns(player, d, item) then
+		if id == "" then
+			d.equipped.pet = nil
+			ok = true
+		elseif item and owns(player, d, item) then
 			d.equipped[item.kind] = id
 			ok = true
 		end
@@ -509,8 +537,31 @@ Players.PlayerRemoving:Connect(function(player)
 	passes[player], passesChecked[player] = nil, nil
 end)
 
--- Al cargar el perfil (ya sabiendo si es VIP): misiones del día y semana del ranking.
+-- Al cargar el perfil: premios de nivel que falten y, ya sabiendo si es VIP, misiones del día y semana del ranking.
 local function onLoaded(player: Player)
+	-- antes de esperar a los pases: así ninguna subida llega antes que la puesta al día de un perfil de antes
+	local paid, coins, gems = nil, 0, 0
+	Profiles.update(player, function(d)
+		paid = settleLevels(d)
+		coins, gems = d.coins, d.gems
+	end)
+	if paid and (paid.coins > 0 or paid.gems > 0 or #paid.items > 0) then
+		local gameplay = Enum.AnalyticsEconomyTransactionType.Gameplay
+		Analytics.economy(player, true, "Monedas", paid.coins, coins, gameplay, "SubirNivel")
+		Analytics.economy(player, true, "Gemas", paid.gems, gems, gameplay, "SubirNivel")
+		local parts = {}
+		for _, item in paid.items do
+			table.insert(parts, item.name)
+		end
+		if paid.coins > 0 then
+			table.insert(parts, "+" .. paid.coins .. " monedas")
+		end
+		if paid.gems > 0 then
+			table.insert(parts, "+" .. paid.gems .. " gemas")
+		end
+		local where = if #paid.items > 0 then ". Los objetos ya están en la tienda." else "."
+		notify(player, "Premios por tu nivel: " .. table.concat(parts, ", ") .. where)
+	end
 	local start = os.clock()
 	while not passesChecked[player] and player.Parent and os.clock() - start < 10 do
 		task.wait(0.1)

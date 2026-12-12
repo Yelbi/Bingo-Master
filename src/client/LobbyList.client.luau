@@ -1,6 +1,7 @@
 -- Ventana LOBBIES (botón dorado del HUD y de la barra lateral): todos los lobbies con lo que pasa en cada uno
 -- ahora mismo (partida, cuenta atrás, jugadores y cuántos son amigos tuyos) y un botón para ir, con la cortina del
 -- viaje delante. Arriba, INVITAR abre la ventana de Roblox para invitar amigos y SERVIDOR PRIVADO, la de comprar uno.
+-- Debajo, los sitios de la plaza principal (Bingo.ZONES): un toque y la cortina te lleva (Remotes.Travel).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,7 +20,21 @@ local compact = Ui.compact
 local gui, body = Ui.window("Lobbies", "LOBBIES", 760, 560, "globe", C.gold)
 local BW, BH = body.Size.X.Offset, body.Size.Y.Offset
 local PAD, GAP = 18, if compact then 8 else 10
-local ROW_H = math.floor((BH - 4 - PAD - GAP * (#Bingo.LOBBIES - 1)) / #Bingo.LOBBIES)
+local open = {} -- solo los lobbies abiertos (Bingo.LOBBIES, open): los demás esperan a que haya más jugadores
+for _, info in Bingo.LOBBIES do
+	if info.open then
+		table.insert(open, info)
+	end
+end
+-- abajo, los sitios de la plaza a los que se puede ir (Bingo.ZONES) en una cuadrícula de 4 columnas
+local ZONE_COLS = 4
+local ZONE_ROWS = math.ceil(#Bingo.ZONES / ZONE_COLS)
+local ZONE_H = if compact then 52 else 62
+local NOTE_H = if #open < #Bingo.LOBBIES then (if compact then 22 else 26) else 0
+local HEAD_H = if compact then 26 else 30
+local GRID_H = HEAD_H + ZONE_ROWS * ZONE_H + (ZONE_ROWS - 1) * GAP
+-- shortcut: con los 5 lobbies abiertos las filas quedan bajas; entonces habría que agrandar la ventana
+local ROW_H = math.min(if compact then 84 else 100, math.floor((BH - 4 - PAD - NOTE_H - GAP - GRID_H - GAP * (#open - 1)) / #open))
 
 -- INVITAR en la cabecera, a la izquierda de la ×
 local inviteBtn = Ui.button({
@@ -56,7 +71,7 @@ end)
 
 local rows: { () -> () } = {}
 local busy = false
-for i, info in Bingo.LOBBIES do
+for i, info in open do
 	local color = Color3.fromHex(info.color)
 	local folder = state:WaitForChild(info.key)
 	local stroke = Ui.stroke(color, 1.5, 0.6)
@@ -120,9 +135,68 @@ for i, info in Bingo.LOBBIES do
 	end
 end
 
+local y = 4 + #open * (ROW_H + GAP)
+if NOTE_H > 0 then
+	Ui.label({
+		Text = "Los lobbies de cada modo se abrirán cuando haya más jugadores. ¡Mientras, todos juntos en el principal!",
+		FontFace = F.body, TextSize = if compact then 13 else 15, TextColor3 = C.sub, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(PAD + 4, y - 4), Size = UDim2.fromOffset(BW - 2 * PAD - 8, NOTE_H), Parent = body,
+	})
+	y += NOTE_H + GAP
+end
+
+-- Ir a un sitio de la plaza: detrás de la cortina, como los viajes entre lobbies (solo en el principal)
+local zonesHead = Ui.label({
+	Text = "IR A UN SITIO DE LA PLAZA", TextSize = if compact then 16 else 18, TextColor3 = C.gold, TextXAlignment = Enum.TextXAlignment.Left,
+	Position = UDim2.fromOffset(PAD + 4, y), Size = UDim2.fromOffset(BW - 2 * PAD - 8, HEAD_H - 6), Parent = body,
+})
+local zoneW = math.floor((BW - 2 * PAD - GAP * (ZONE_COLS - 1)) / ZONE_COLS)
+local zoneTiles = {}
+for i, zone in Bingo.ZONES do
+	local color = Color3.fromHex(zone.color)
+	local col, row = (i - 1) % ZONE_COLS, (i - 1) // ZONE_COLS
+	local tile = Ui.button({
+		Text = "", Position = UDim2.fromOffset(PAD + col * (zoneW + GAP), y + HEAD_H + row * (ZONE_H + GAP)), Size = UDim2.fromOffset(zoneW, ZONE_H), Parent = body,
+	})
+	Ui.surface(tile, color, Color3.fromHex("#283A8C"), Color3.fromHex("#141C4E"), 12)
+	Ui.icon("pin", if compact then 20 else 24, color, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Parent = tile })
+	local tx = if compact then 36 else 42
+	Ui.label({
+		Text = zone.name, TextSize = if compact then 14 else 16, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.new(0, tx, 0.5, if compact then -17 else -20), Size = UDim2.new(1, -tx - 8, 0, if compact then 18 else 20), Parent = tile,
+	})
+	Ui.label({
+		Text = zone.sub, FontFace = F.bodyBold, TextSize = if compact then 11 else 13, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.new(0, tx, 0.5, 1), Size = UDim2.new(1, -tx - 8, 0, if compact then 15 else 17), Parent = tile,
+	})
+	tile.Activated:Connect(function()
+		if busy then
+			return
+		end
+		busy = true
+		Audio.play("click")
+		Ui.close(gui)
+		Ui.transition(zone.name, Bingo.PLACES.principal, color, function()
+			local root = if Remotes.Travel:InvokeServer(zone.key) and player.Character then player.Character:FindFirstChild("HumanoidRootPart") else nil
+			if root and root:IsA("BasePart") then -- la cámara, detrás del personaje: que se vea el sitio al llegar
+				local look = root.CFrame.LookVector
+				workspace.CurrentCamera.CFrame = CFrame.lookAt(root.Position - look * 12 + Vector3.new(0, 4, 0), root.Position + look * 8)
+			end
+		end)
+		busy = false
+	end)
+	table.insert(zoneTiles, tile)
+end
+
 local function refresh()
 	for _, row in rows do
 		row()
+	end
+	-- los sitios son de la plaza principal: desde otro lobby no se ofrecen
+	local inPlaza = player:GetAttribute("Lobby") == "principal"
+	zonesHead.Visible = inPlaza
+	for _, tile in zoneTiles do
+		tile.Visible = inPlaza
 	end
 end
 gui:GetPropertyChangedSignal("Enabled"):Connect(function()

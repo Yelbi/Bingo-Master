@@ -2,6 +2,8 @@
 -- cada uno decorado a su manera:
 --   PLAZA DE LA SUERTE     pantalla gigante sobre una fuente con chorros que bailan, mesas, flores y farolas;
 --                          alrededor, zonas para explorar (ver «La plaza: zonas para explorar»)
+-- Mientras haya pocos jugadores, los lobbies de modo están cerrados (Bingo.MODE_LOBBIES): ni sus portales ni sus
+-- mapas se construyen.
 --   FERIA AMERICANA       noria, tiovivo, puestos de palomitas, bombillas y banderines
 --   PASEO MARÍTIMO         el mar, un paseo de tablas con muelle, casetas de playa, cabinas rojas, un autobús de
 --                          dos pisos y la torre del reloj
@@ -13,9 +15,10 @@
 -- bombo, 20 mesas y un portal de vuelta.
 -- Sin neón: luz cálida y colores suaves. Taburetes y bancos son asientos (Seat): sentarse es opcional.
 -- Se construye al arrancar el servidor, así vive en el repo. Las pantallas (partes con el atributo Screen) las
--- dibuja cada cliente en Screens.client.luau; lo que se mueve o brilla (etiquetas Bob, Tumbler, Twinkle, Spin,
--- RideCar, Swing, Orbit, Fountain y LogoSign) lo anima Ambient.client.luau; lo que se usa (RideStop, VipSeat,
--- GoldenBall, KickBall, Goal y Trampoline), Attractions.server.luau y Attractions.client.luau.
+-- dibuja cada cliente en Screens.client.luau; lo que se mueve, brilla o suena (etiquetas Bob, Tumbler, Twinkle,
+-- Spin, RideCar, Swing, Orbit, Fountain, LogoSign, Confetti y Ambience) lo anima Ambient.client.luau; lo que se usa
+-- (RideStop, VipSeat, GoldenBall, KickBall, Goal, Scoreboard, Trampoline, DailyGift, PhotoBooth, Wish, SnowPile,
+-- Podium, CardTile, Telescope y MazeGoal), Attractions.server.luau y Attractions.client.luau.
 -- En Navidad (Catalog.christmas) la plaza lleva adornos (ver «Navidad en la plaza») y, en cada cliente, nieve.
 
 local Players = game:GetService("Players")
@@ -26,6 +29,7 @@ local Catalog = require(ReplicatedStorage.Shared.Catalog)
 
 local World = {}
 local spawns: { [string]: CFrame } = {}
+local zoneSpots: { [string]: CFrame } = {} -- los sitios de la plaza a los que se viaja desde la ventana LOBBIES
 local onPortal: ((Player, string) -> ())? = nil
 
 local M = Enum.Material
@@ -539,7 +543,8 @@ local function lighting()
 		return Lighting:FindFirstChildOfClass(class) or Instance.new(class, Lighting)
 	end
 	local atmosphere = effect("Atmosphere")
-	atmosphere.Density, atmosphere.Offset, atmosphere.Glare, atmosphere.Haze = 0.3, 0.25, 0.2, 1.3
+	-- un poco más de bruma que antes: el borde del mundo (y las colinas lejanas) se funde con el cielo
+	atmosphere.Density, atmosphere.Offset, atmosphere.Glare, atmosphere.Haze = 0.34, 0.25, 0.2, 1.6
 	atmosphere.Color, atmosphere.Decay = Color3.fromRGB(242, 214, 190), Color3.fromRGB(128, 118, 150)
 	local bloom = effect("BloomEffect")
 	bloom.Intensity, bloom.Size, bloom.Threshold = 0.25, 24, 1.6 -- casi nada brilla tanto: sin deslumbrar
@@ -561,6 +566,7 @@ local function lighting()
 	terrain:SetMaterialColor(M.Ground, Color3.fromHex("#8E7356"))
 	terrain:SetMaterialColor(M.Sand, Color3.fromHex("#E8D5A6"))
 	terrain:SetMaterialColor(M.Mud, Color3.fromHex("#6E5A47"))
+	terrain:SetMaterialColor(M.Cobblestone, Color3.fromHex("#C9B79A")) -- los paseos de la plaza: piedra clara y cálida
 	terrain.WaterColor = Color3.fromHex("#3A93B8")
 	terrain.WaterTransparency = 0.55
 	terrain.WaterReflectance = 0.45
@@ -572,15 +578,15 @@ end
 -- rellena (la del lago, excavado con un cilindro, un stud más baja).
 -- Bajo las losas va tierra (ReplaceMaterial, que solo acepta cajas: los círculos van por franjas), para que la
 -- hierba no asome entre ellas.
-local function dirt(from: Vector3, to: Vector3, material: Enum.Material?)
-	terrain:ReplaceMaterial(Region3.new(from, to):ExpandToGrid(4), 4, material or M.Grass, M.Ground)
+local function dirt(from: Vector3, to: Vector3, material: Enum.Material?, into: Enum.Material?)
+	terrain:ReplaceMaterial(Region3.new(from, to):ExpandToGrid(4), 4, material or M.Grass, into or M.Ground)
 end
 
-local function dirtCircle(c: Vector3, radius: number, material: Enum.Material?)
+local function dirtCircle(c: Vector3, radius: number, material: Enum.Material?, into: Enum.Material?)
 	for z = -radius, radius, 4 do
 		local half = math.sqrt(math.max(0, radius * radius - z * z))
 		if half > 2 then -- una caja sin anchura no vale como región
-			dirt(Vector3.new(c.X - half, -8, c.Z + z), Vector3.new(c.X + half, 4, c.Z + z + 4), material)
+			dirt(Vector3.new(c.X - half, -8, c.Z + z), Vector3.new(c.X + half, 4, c.Z + z + 4), material, into)
 		end
 	end
 end
@@ -753,8 +759,38 @@ local function lampAt(deg: number): Vector3
 end
 local ringTrees: { { at: Vector3, size: number } } = {} -- los del anillo de la plaza (en Navidad llevan bolas)
 
+-- Sonido de ambiente en `at` (lo pone cada cliente, Ambient: AudioPlayer + AudioEmitter): se oye hasta `radius`.
+local function ambience(at: Vector3, sound: number, volume: number, radius: number)
+	local p = part({ Name = "Ambiente", Size = Vector3.one, Position = at, Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false })
+	p:SetAttribute("Sound", sound)
+	p:SetAttribute("Volume", volume)
+	p:SetAttribute("Radius", radius)
+	p:AddTag("Ambience")
+end
+
+-- Punto del que sale confeti cuando la plaza celebra (Ambient: al cantar alguien en el lobby principal).
+local function confetti(at: Vector3)
+	part({ Name = "Confeti", Size = Vector3.one, Position = at, Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false }):AddTag("Confetti")
+end
+
+-- Texto en la cara `face` de `p` sin TextScaled de cartel: para medallones, placas y marcadores.
+local function plate(p: BasePart, face: Enum.NormalId, text: string, color: Color3, font: Font?, pps: number?): TextLabel
+	local gui = Instance.new("SurfaceGui")
+	gui.Face, gui.LightInfluence = face, 0.6
+	gui.SizingMode, gui.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, pps or 40
+	local label = Instance.new("TextLabel")
+	label.Name = "Texto"
+	label.AnchorPoint, label.Position, label.Size = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.9, 0.8)
+	label.BackgroundTransparency, label.TextScaled = 1, true
+	label.Text, label.FontFace, label.TextColor3 = text, font or NUMBER, color
+	label.Parent = gui
+	gui.Parent = p
+	return label
+end
+
 local function plaza()
-	terrain:FillBlock(CFrame.new(0, -6, 0), Vector3.new(1700, 8, 1700), M.Grass) -- las colinas del borde (plazaZones) caben
+	-- el suelo llega mucho más allá de las colinas del borde: desde la cima o la noria no se ve dónde acaba
+	terrain:FillBlock(CFrame.new(0, -6, 0), Vector3.new(3200, 8, 3200), M.Grass)
 	dirtCircle(Vector3.zero, 74)
 
 	-- losas claras con borde de ladrillo y un anillo de adorno
@@ -780,9 +816,65 @@ local function plaza()
 		end
 	end
 	fountain(Vector3.zero, FLOOR + 0.95)
-	-- la pantalla a 30 de alto: se ve entera desde donde aparecen los jugadores sin mirar hacia arriba
+	ambience(Vector3.new(0, FLOOR + 2, 0), 9120557629, 0.45, 55)
+	-- mosaico alrededor del estanque: anillo de latón, ocho rayos de losas de color y, entre los parterres, ocho
+	-- medallones con números de bola (el número mira hacia fuera: se lee llegando a la fuente)
+	cyl(Vector3.new(0, FLOOR, 0), 36.4, 0.22, BRASS, M.Metal)
+	for k = 0, 7 do
+		local dir = Vector3.new(math.cos(k * math.pi / 4), 0, math.sin(k * math.pi / 4))
+		local color = if k % 2 == 0 then Color3.fromHex("#E0B04A") else Color3.fromHex("#C97B55")
+		local y = Vector3.new(0, FLOOR + 0.1, 0)
+		bar(dir * 18 + y, dir * 24 + y, 3.2, 0.2, color, M.Pavement)
+		bar(dir * 24 + y, dir * 30 + y, 1.6, 0.2, color, M.Pavement)
+	end
+	for k, n in { 7, 13, 22, 33, 45, 51, 66, 75 } do
+		local a = (k - 0.5) / 8 * 2 * math.pi
+		local at = Vector3.new(math.cos(a) * 20.5, FLOOR, math.sin(a) * 20.5)
+		local turn = CFrame.Angles(0, -a, 0) * UPRIGHT -- la cara de arriba (Right) con su «arriba» hacia la fuente
+		part({
+			Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.24, 2.8, 2.8), CFrame = CFrame.new(at + Vector3.new(0, 0.12, 0)) * turn,
+			Color = BALLS[k % #BALLS + 1], Material = M.SmoothPlastic, CanCollide = false,
+		})
+		local center = part({
+			Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.06, 1.9, 1.9), CFrame = CFrame.new(at + Vector3.new(0, 0.27, 0)) * turn,
+			Color = CREAM, Material = M.SmoothPlastic, CanCollide = false,
+		})
+		plate(center, Enum.NormalId.Right, tostring(n), NIGHT).Size = UDim2.fromScale(0.62, 0.5)
+	end
+	-- la pantalla a 30 de alto: se ve entera desde donde aparecen los jugadores sin mirar hacia arriba. Encima, el
+	-- logo en una corona que gira despacio (dos caras): se ve desde cualquier sitio, también desde donde se aparece
+	-- (el cartel grande del norte queda detrás de la pantalla)
 	local top = tower(Vector3.zero, "principal", GOLD, CREAM, M.Marble, 30)
-	sphere(Vector3.new(0, top + 3, 0), 6, GOLD, M.Metal)
+	local crown = Instance.new("Model")
+	crown.Name = "CoronaLogo"
+	local pivot = part({ Name = "Eje", Size = Vector3.one, CFrame = CFrame.new(0, top, 0), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Parent = crown })
+	cyl(Vector3.new(0, top, 0), 3.4, 1.2, GOLD, M.Metal, { Parent = crown })
+	local mid = Vector3.new(0, top + 5.2, 0)
+	for _, s in { -1, 1 } do
+		local face = mid + Vector3.new(0, 0, s * 0.3)
+		local logo = part({ Name = "Logo", Size = Vector3.new(24, 7.6, 0.4), CFrame = CFrame.lookAt(face, face + Vector3.new(0, 0, s)), Color = NIGHT, Parent = crown })
+		logo:SetAttribute("Scale", 0.62)
+		logo:AddTag("LogoSign")
+	end
+	for _, y in { -4.1, 4.1 } do
+		part({ Size = Vector3.new(25.2, 0.6, 1.4), Position = mid + Vector3.new(0, y, 0), Color = GOLD, Material = M.Metal, Parent = crown })
+	end
+	for _, x in { -12.3, 12.3 } do
+		part({ Size = Vector3.new(0.6, 8.8, 1.4), Position = mid + Vector3.new(x, 0, 0), Color = GOLD, Material = M.Metal, Parent = crown })
+		sphere(mid + Vector3.new(x, 4.9, 0), 1.3, GOLD, M.Metal, { Parent = crown })
+	end
+	for x = -10.5, 10.5, 3 do
+		for _, s in { -1, 1 } do
+			bulb(mid + Vector3.new(x, 4.1, s * 0.85), 0.55, { Parent = crown })
+		end
+	end
+	crown.PrimaryPart = pivot
+	crown.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	crown:SetAttribute("Axis", Vector3.yAxis)
+	crown:SetAttribute("Speed", 0.15)
+	crown:AddTag("Spin")
+	crown.Parent = folder
+	confetti(mid + Vector3.new(0, 7, 0))
 
 	-- Mesas, parterres, farolas con guirnaldas y árboles alrededor
 	local modeColors = {}
@@ -796,19 +888,22 @@ local function plaza()
 	end
 	-- las guirnaldas, en los huecos de los puntos cardinales menos al sur (90°), donde se aparece: ahí quedaría entre
 	-- la cámara y el jugador. En Navidad, rojas, verdes, doradas y blancas.
-	for _, deg in PLAZA_LAMPS do
+	for i, deg in PLAZA_LAMPS do
 		lamp(lampAt(deg), true)
+		if i % 2 == 1 then
+			confetti(lampAt(deg) + Vector3.new(0, 13, 0))
+		end
 	end
 	for _, pair in { { 165, 195 }, { 255, 285 }, { 345, 375 } } do
 		bunting(lampAt(pair[1]) + Vector3.new(0, 9.3, 0), lampAt(pair[2]) + Vector3.new(0, 9.3, 0), 1.6, if XMAS then XMAS_FLAGS else nil)
 	end
-	for k = 0, 11 do
-		if k % 3 ~= 0 then -- en los puntos cardinales salen los caminos (al norte, además, el cartel con el bombo)
-			local a = math.rad(k * 30)
-			local at, size = Vector3.new(math.cos(a) * 82, 0, math.sin(a) * 82), rng:NextNumber(1.1, 1.4)
-			tree(at, size, leafColor())
-			table.insert(ringTrees, { at = at, size = size })
-		end
+	-- ni en los puntos cardinales (los paseos; al norte, además, el cartel con el bombo) ni en las diagonales (los
+	-- rincones de la plaza: trono, podio, cartón gigante y piscina de bolas)
+	for _, deg in { 20, 70, 110, 160, 200, 250, 290, 340 } do
+		local a = math.rad(deg)
+		local at, size = Vector3.new(math.cos(a) * 82, 0, math.sin(a) * 82), rng:NextNumber(1.1, 1.4)
+		tree(at, size, leafColor())
+		table.insert(ringTrees, { at = at, size = size })
 	end
 
 	-- Cartel al norte, mirando a la plaza: el logo animado lo pone cada cliente (etiqueta LogoSign); alrededor,
@@ -845,10 +940,14 @@ local function plaza()
 	-- detrás del anillo de mesas, con la pantalla de frente
 	spawns.principal = CFrame.lookAt(Vector3.new(0, FLOOR + 3.5, 56), Vector3.new(0, FLOOR + 3.5, 0))
 
-	-- Un portal por modo en las diagonales, con dos bolas gigantes: lleva al mapa de ese modo
+	-- Un portal por modo abierto en las diagonales, con dos bolas gigantes: lleva al mapa de ese modo.
+	-- shortcut: delante de los rincones de las diagonales; si se abren los lobbies de modo, moverlos (p. ej. a r = 50)
 	local dirs = { Vector3.new(-1, 0, -1).Unit, Vector3.new(1, 0, -1).Unit, Vector3.new(-1, 0, 1).Unit, Vector3.new(1, 0, 1).Unit }
 	for i = 2, #Bingo.LOBBIES do
 		local info = Bingo.LOBBIES[i]
+		if not info.open then
+			continue
+		end
 		local dir = dirs[(i - 2) % #dirs + 1]
 		local side = Vector3.new(-dir.Z, 0, dir.X)
 		local color = Color3.fromHex(info.color)
@@ -1100,6 +1199,7 @@ local function popcorn(at: Vector3, look: Vector3)
 	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
 		sign(board, face, "PALOMITAS", RED, Color3.fromHex("#7A1E1E"))
 	end
+	board.Name = "Palomitas"
 	balloons((f * CFrame.new(4.8, 0, 0)).Position, GOLD) -- atados al lado del carrito, lejos del toldo
 end
 
@@ -1715,15 +1815,18 @@ end
 
 -- ───────────────────────── La plaza: zonas para explorar ─────────────────────────
 -- Todo a menos de ~470 studs del centro de la plaza: desde cualquier zona, las demás caben en el radio de
--- streaming. Norte: el parque (noria, columpios, camas elásticas, casa del árbol y café). Noreste: el Pico
--- Nevado, con una mesa VIP en la cima (se sube en teleférico o a pie). Noroeste: la montaña de la cueva, con una
--- mesa VIP dentro. Suroeste: el lago, con una mesa VIP en la isla (se cruza en barca). Este: el Salón Dorado, la
--- mesa VIP de lujo. Sur: el campo de fútbol. En la plaza, el trono legendario (solo VIP). Por todo el lobby, doce
--- bolas doradas escondidas. Lo que pasa al usar botones, asientos VIP, balones y bolas: Attractions.server.luau.
+-- streaming. Norte: el parque (noria, tiovivo, columpios, camas elásticas, casa del árbol y café, dentro de un
+-- seto). Noreste: el Pico Nevado, con el mirador VIP, catalejos y nieve en la cima (se sube en teleférico o a pie);
+-- al pie, el estanque de los patos. Noroeste: la montaña de la cueva, con la sala VIP dentro, y el kiosco de
+-- música. Suroeste: el lago, con la isla VIP (se cruza en barca), y el laberinto. Este: el Salón Dorado, la mesa VIP
+-- de lujo. Sur: el campo de fútbol y, al sureste, el área de picnic. En las diagonales de la plaza, sus cuatro
+-- rincones: el trono legendario (solo VIP), el podio de la semana, el cartón gigante y la piscina de bolas; junto a
+-- donde se aparece, el regalo diario y el fotomatón. Por todo el lobby, bolas doradas escondidas. Lo que pasa al
+-- usar botones, asientos VIP, balones y bolas: Attractions.server.luau (y .client.luau).
 
 local PARK = Vector3.new(0, 0, -300)
 local PEAK = Vector3.new(330, 0, -330)
-local PEAK_H, PEAK_R, PEAK_TOP = 200, 230, 32 -- alto, radio de la falda y de la meseta de la cima
+local PEAK_H, PEAK_R, PEAK_TOP = 200, 230, 60 -- alto, radio de la falda y de la meseta de la cima
 local CAVE = Vector3.new(-340, 0, -300)
 local LAKE = Vector3.new(-340, 0, 330)
 local LAKE_R = 135
@@ -1757,10 +1860,11 @@ local function goldenGround(x: number, z: number)
 	end)
 end
 
--- Camino de tierra recto de `a` a `b`, de `width` de ancho (en un eje: el terreno solo se pinta por cajas).
+-- Paseo de piedra recto de `a` a `b`, de `width` de ancho (en un eje: el terreno solo se pinta por cajas). Solo
+-- cambia la hierba: donde ya hay tierra (bajo losas y suelos) la deja.
 local function trail(a: Vector3, b: Vector3, width: number)
 	local h = width / 2
-	dirt(Vector3.new(math.min(a.X, b.X) - h, -8, math.min(a.Z, b.Z) - h), Vector3.new(math.max(a.X, b.X) + h, 4, math.max(a.Z, b.Z) + h))
+	dirt(Vector3.new(math.min(a.X, b.X) - h, -8, math.min(a.Z, b.Z) - h), Vector3.new(math.max(a.X, b.X) + h, 4, math.max(a.Z, b.Z) + h), nil, M.Cobblestone)
 end
 
 -- Poste de madera con tablillas que señalan cada destino: boards = { {texto, dirección} }, de arriba abajo.
@@ -1830,33 +1934,339 @@ local function gazebo(c: Vector3, r: number, h: number, post: Color3, roof: { Co
 	return 0.6
 end
 
--- Trono legendario: tarima de mármol con alfombra, trono dorado de terciopelo con corona y dos farolas. Solo VIP.
-local function throne(at: Vector3, facing: Vector3)
-	local f = CFrame.lookAt(at, at + facing) -- -Z: el frente
-	dirt(at - Vector3.new(5.5, 8, 5.5), at + Vector3.new(5.5, 4, 5.5)) -- que no asome la hierba de adorno
-	piece(f, Vector3.new(11, 0.8, 10), CFrame.new(0, 0.4, 0), STONE_DARK, M.Marble)
-	piece(f, Vector3.new(8, 0.8, 7), CFrame.new(0, 1.2, 0.8), STONE, M.Marble)
-	piece(f, Vector3.new(3.2, 0.1, 2.7), CFrame.new(0, 0.85, -3.6), VELVET, M.Fabric)
-	piece(f, Vector3.new(4.4, 1.8, 3.8), CFrame.new(0, 2.5, 2.1), GOLD, M.Metal)
-	piece(f, Vector3.new(3.8, 0.5, 3.2), CFrame.new(0, 3.65, 1.9), VELVET, M.Fabric)
-	piece(f, Vector3.new(4.4, 7.4, 0.9), CFrame.new(0, 5.3, 4.1), GOLD, M.Metal)
-	local back = piece(f, Vector3.new(3.4, 5, 0.2), CFrame.new(0, 6.3, 3.6), VELVET, M.Fabric)
-	sign(back, Enum.NormalId.Front, "VIP", GOLD, VELVET:Lerp(Color3.new(0, 0, 0), 0.45))
-	for _, x in { -2.45, 2.45 } do
-		piece(f, Vector3.new(0.7, 1.4, 3.6), CFrame.new(x, 4.1, 2.1), GOLD, M.Metal)
-		sphere((f * CFrame.new(x, 4.95, 0.4)).Position, 0.9, GOLD, M.Metal)
-		sphere((f * CFrame.new(x, 9.3, 4.1)).Position, 1, GOLD, M.Metal)
+-- ── Los rincones de la plaza ──
+-- En las cuatro diagonales, un rincón de losas que sale del anillo de la plaza (entre las farolas): el trono
+-- (noroeste), el podio de la semana (noreste), el cartón gigante (suroeste) y la piscina de bolas (sureste).
+
+local BAY_R, BAY_AT = 22, 88
+-- Rincón en la diagonal `deg`: losas con borde de ladrillo y dos farolas. Devuelve su centro (sobre las losas) y
+-- la dirección hacia fuera de la plaza.
+local function bay(deg: number): (Vector3, Vector3)
+	local out = Vector3.new(math.cos(math.rad(deg)), 0, math.sin(math.rad(deg)))
+	local c = out * BAY_AT
+	dirtCircle(c, BAY_R - 4) -- (la tierra se redondea hacia fuera: las losas y el ladrillo la tapan)
+	cyl(c, BAY_R * 2 + 3, FLOOR - 0.32, BRICK, M.Brick)
+	cyl(c, BAY_R * 2, FLOOR - 0.02, STONE, M.Pavement) -- un pelo más bajo que la plaza: donde se pisan, manda ella
+	local side = Vector3.new(-out.Z, 0, out.X)
+	for _, s in { -1, 1 } do
+		lamp(c + out * 6 + side * (s * 17) + Vector3.new(0, FLOOR - 0.02, 0), s > 0)
 	end
-	local crown = (f * CFrame.new(0, 9, 4.1)).Position
-	cyl(crown, 2.6, 0.9, GOLD, M.Metal)
+	return c + Vector3.new(0, FLOOR - 0.02, 0), out
+end
+
+-- Trono legendario: tres gradas de mármol con ribete dorado, alfombra roja desde la plaza, el trono dorado de
+-- terciopelo (más grande que una silla VIP) con su corona, un dosel sobre cuatro columnas doradas con su nombre y
+-- un brillo suave. Solo VIP: el servidor mira el pase y le pone una corona encima a quien se sienta.
+local function throne(at: Vector3, facing: Vector3)
+	local f = CFrame.lookAt(at, at + facing) -- -Z: el frente, hacia la plaza
+	for i, d in { 20, 16, 12 } do
+		local y = (i - 1) * 0.8
+		cyl(at + Vector3.new(0, y, 0), d, 0.8, if i == 2 then STONE_DARK else STONE, M.Marble)
+		cyl(at + Vector3.new(0, y + 0.6, 0), d + 0.3, 0.14, GOLD, M.Metal) -- ribete, un poco por debajo del borde
+	end
+	-- alfombra: por el suelo hasta las gradas y por encima de cada grada (con ribete dorado)
+	local function carpet(y: number, z0: number, z1: number)
+		local len = math.abs(z1 - z0)
+		piece(f, Vector3.new(4, 0.06, len), CFrame.new(0, y + 0.05, (z0 + z1) / 2), VELVET, M.Fabric, { CanCollide = false })
+		for _, x in { -2.1, 2.1 } do
+			piece(f, Vector3.new(0.3, 0.08, len), CFrame.new(x, y + 0.05, (z0 + z1) / 2), GOLD, M.Fabric, { CanCollide = false })
+		end
+	end
+	carpet(0, -25, -9.8)
+	carpet(0.8, -9.8, -8)
+	carpet(1.6, -8, -6)
+	carpet(2.4, -6, -1)
+	-- el trono (el de antes, a 1,4×), sobre la grada de arriba
+	local S = 1.4
+	local base = f * CFrame.new(0, 2.4, 0)
+	local function block(size: Vector3, x: number, y: number, z: number, color: Color3, material: Enum.Material)
+		piece(base, size * S, CFrame.new(x * S, y * S, z * S), color, material)
+	end
+	block(Vector3.new(4.4, 1.8, 3.8), 0, 0.9, 0.1, GOLD, M.Metal)
+	block(Vector3.new(3.8, 0.5, 3.2), 0, 2.05, -0.1, VELVET, M.Fabric)
+	block(Vector3.new(4.4, 7.4, 0.9), 0, 3.7, 2.1, GOLD, M.Metal)
+	block(Vector3.new(3.4, 5, 0.2), 0, 4.7, 1.6, VELVET, M.Fabric)
+	for _, x in { -2.45, 2.45 } do
+		block(Vector3.new(0.7, 1.4, 3.6), x, 2.5, 0.1, GOLD, M.Metal)
+		sphere((base * CFrame.new(x * S, 3.35 * S, -1.6 * S)).Position, 0.9 * S, GOLD, M.Metal)
+		sphere((base * CFrame.new(x * S, 7.7 * S, 2.1 * S)).Position, S, GOLD, M.Metal)
+	end
+	local crown = (base * CFrame.new(0, 7.4 * S, 2.1 * S)).Position
+	cyl(crown, 2.6 * S, 0.9 * S, GOLD, M.Metal)
 	for k = 0, 4 do
 		local a = k / 5 * 2 * math.pi
-		sphere(crown + Vector3.new(math.cos(a) * 1.1, 1.2, math.sin(a) * 1.1), 0.55, GOLD, M.Metal)
+		sphere(crown + Vector3.new(math.cos(a) * 1.1 * S, 1.2 * S, math.sin(a) * 1.1 * S), 0.55 * S, GOLD, M.Metal)
 	end
-	sphere(crown + Vector3.new(0, 1.3, 0), 0.8, RED, M.Glass, { Transparency = 0.15 })
-	vipSeat((f * CFrame.new(0, 3.9, 1.8)).Position, (f * CFrame.new(0, 3.9, -6)).Position, "Trono legendario")
-	for _, x in { -4.8, 4.8 } do
-		lamp((f * CFrame.new(x, 0.8, 3.4)).Position, x < 0)
+	sphere(crown + Vector3.new(0, 1.3 * S, 0), 0.8 * S, RED, M.Glass, { Transparency = 0.15 })
+	local seatAt = base * CFrame.new(0, 2.3 * S, -0.2 * S)
+	local s = vipSeat(seatAt.Position, (seatAt * CFrame.new(0, 0, -8)).Position, "Trono legendario")
+	s:SetAttribute("Throne", true)
+	-- dosel: cuatro columnas doradas y un techo de terciopelo con cenefa, ribetes y su nombre delante
+	local TOP = 13.6
+	for _, x in { -4.4, 4.4 } do
+		for _, z in { -3.2, 3.6 } do
+			local foot = (base * CFrame.new(x, 0, z)).Position
+			cyl(foot, 1.3, 0.5, GOLD, M.Metal)
+			cyl(foot, 0.75, TOP, GOLD, M.Metal)
+			sphere(foot + Vector3.new(0, TOP + 0.9, 0), 1, GOLD, M.Metal)
+		end
+	end
+	piece(base, Vector3.new(10.4, 0.6, 8.4), CFrame.new(0, TOP + 0.3, 0.2), VELVET, M.Fabric)
+	piece(base, Vector3.new(10.8, 0.3, 8.8), CFrame.new(0, TOP + 0.75, 0.2), GOLD, M.Metal)
+	local valance = piece(base, Vector3.new(10.4, 1.8, 0.2), CFrame.new(0, TOP - 0.9, -4), VELVET, M.Fabric)
+	sign(valance, Enum.NormalId.Front, "TRONO LEGENDARIO", GOLD, VELVET:Lerp(Color3.new(0, 0, 0), 0.5))
+	for _, x in { -5.1, 5.1 } do
+		piece(base, Vector3.new(0.2, 1.8, 8.4), CFrame.new(x, TOP - 0.9, 0.2), VELVET, M.Fabric)
+	end
+	piece(base, Vector3.new(10.4, 0.25, 0.3), CFrame.new(0, TOP - 1.85, -4.05), GOLD, M.Metal)
+	sphere((base * CFrame.new(0, TOP + 1.6, 0.2)).Position, 1.4, GOLD, M.Metal)
+	-- brillo suave alrededor del trono (pocas chispas, despacio)
+	local glow = part({ Name = "Brillo", Size = Vector3.new(6, 6, 6), CFrame = base * CFrame.new(0, 5, 0.5), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
+	particles(glow, {
+		Name = "Chispas", Texture = "rbxasset://textures/particles/sparkles_main.dds", Color = ColorSequence.new(Color3.fromHex("#FFE9A8")),
+		Rate = 2, Lifetime = NumberRange.new(1.4, 2.2), Speed = NumberRange.new(0.3, 0.8), Size = NumberSequence.new(0.45, 0),
+		Transparency = NumberSequence.new(0.25, 1), SpreadAngle = Vector2.new(180, 180), LightEmission = 0.3,
+	})
+	light(glow, Color3.fromRGB(255, 214, 150), 16, 0.5)
+end
+
+-- Podio de la semana: tres pedestales (el del medio, el más alto) con su número en oro, plata y bronce, una placa
+-- delante de cada uno (nombre y monedas de la semana) y un cartel detrás. Las estatuas (el avatar de los tres
+-- primeros del ranking) y el texto de las placas los pone Attractions.server.luau (etiqueta Podium, atributo Place).
+local PODIUM = { { x = 0, h = 4.2, color = GOLD }, { x = -7.4, h = 3, color = Color3.fromHex("#C9CED6") }, { x = 7.4, h = 2, color = Color3.fromHex("#D08A4E") } }
+local function podium(c: Vector3, out: Vector3)
+	local f = CFrame.lookAt(c, c - out) -- -Z: hacia la plaza
+	for place, spec in PODIUM do
+		local block = piece(f, Vector3.new(6.4, spec.h, 6.4), CFrame.new(spec.x, spec.h / 2, 3), STONE, M.Marble)
+		plate(block, Enum.NormalId.Front, tostring(place), spec.color, NUMBER, 30).Size = UDim2.fromScale(0.5, 0.8)
+		local top = piece(f, Vector3.new(6.8, 0.4, 6.8), CFrame.new(spec.x, spec.h + 0.2, 3), spec.color, M.Metal)
+		top.Name = "Pedestal"
+		top:SetAttribute("Place", place)
+		top:AddTag("Podium")
+		-- la placa: inclinada al pie del pedestal, con el nombre y las monedas (las escribe el servidor)
+		local board = piece(f, Vector3.new(5.6, 2, 0.3), CFrame.new(spec.x, 1.05, -1.2) * CFrame.Angles(math.rad(35), 0, 0), NIGHT)
+		piece(f, Vector3.new(5.9, 2.3, 0.2), CFrame.new(spec.x, 1.05, -1.1) * CFrame.Angles(math.rad(35), 0, 0), spec.color, M.Metal)
+		local gui = Instance.new("SurfaceGui")
+		gui.Name = "Placa"
+		gui.Face, gui.LightInfluence = Enum.NormalId.Front, 0.4
+		gui.SizingMode, gui.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 50
+		for _, spec2 in { { "Nombre", 0.08, 0.5, spec.color, TITLE }, { "Monedas", 0.6, 0.3, CREAM, NUMBER } } do
+			local label = Instance.new("TextLabel")
+			label.Name = spec2[1]
+			label.Position, label.Size = UDim2.fromScale(0.05, spec2[2]), UDim2.fromScale(0.9, spec2[3])
+			label.BackgroundTransparency, label.TextScaled, label.AutoLocalize = 1, true, false
+			label.FontFace, label.TextColor3, label.Text = spec2[5], spec2[4], ""
+			label.Parent = gui
+		end
+		gui.Parent = board
+		board:SetAttribute("Place", place)
+		board:AddTag("PodiumPlate")
+	end
+	local sign2 = piece(f, Vector3.new(17, 2.8, 0.5), CFrame.new(0, 10.2, 7.4), NIGHT)
+	piece(f, Vector3.new(17.8, 3.6, 0.3), CFrame.new(0, 10.2, 7.7), GOLD, M.Metal)
+	sign(sign2, Enum.NormalId.Front, "PODIO DE LA SEMANA", GOLD, NIGHT)
+	for _, x in { -7, 7 } do
+		piece(f, Vector3.new(0.7, 9, 0.7), CFrame.new(x, 4.5, 7.8), GOLD, M.Metal)
+	end
+	for k = -3, 3 do
+		bulb((f * CFrame.new(k * 2.3, 11.9, 7.2)).Position, 0.55)
+	end
+end
+
+-- Cartón gigante en el suelo: 5×5 casillas que se encienden al pisarlas (Attractions.server.luau, etiqueta
+-- CardTile); con una línea, ¡LÍNEA! y otro cartón. Al fondo, las letras B-I-N-G-O, y delante, un cartel que lo explica.
+local function floorCard(c: Vector3, out: Vector3)
+	local f = CFrame.lookAt(c, c - out) * CFrame.new(0, 0, -1.5) -- -Z: hacia la plaza; el cartón, un poco hacia ella
+	piece(f, Vector3.new(27, 0.2, 33), CFrame.new(0, 0.1, 2.5), NIGHT)
+	piece(f, Vector3.new(27.6, 0.16, 33.6), CFrame.new(0, 0.08, 2.5), GOLD, M.Metal)
+	-- las casillas miran hacia fuera de la plaza: su texto (cara de arriba) se lee llegando desde ella
+	local function tile(x: number, z: number, color: Color3): BasePart
+		local at = f * CFrame.new(x, 0.35, z)
+		return part({ Name = "Casilla", Size = Vector3.new(4.6, 0.3, 4.6), CFrame = CFrame.lookAt(at.Position, at.Position + out), Color = color, Material = M.SmoothPlastic })
+	end
+	for col, letter in { "B", "I", "N", "G", "O" } do
+		local head = tile((col - 3) * 5, 15.5, BALLS[col])
+		plate(head, Enum.NormalId.Top, letter, CREAM, TITLE, 30).Size = UDim2.fromScale(0.7, 0.7)
+		for row = 1, 5 do
+			local t = tile((col - 3) * 5, 15.5 - row * 5, CREAM)
+			plate(t, Enum.NormalId.Top, "", NIGHT, NUMBER, 30).Size = UDim2.fromScale(0.72, 0.6)
+			t:SetAttribute("Row", row)
+			t:SetAttribute("Col", col)
+			t:AddTag("CardTile")
+		end
+	end
+	local board = piece(f, Vector3.new(12, 2.4, 0.3), CFrame.new(-16.5, 3.4, -10) * CFrame.Angles(0, math.rad(-35), 0), CREAM, M.WoodPlanks)
+	sign(board, Enum.NormalId.Front, "¡PISA LAS CASILLAS Y HAZ LÍNEA!", WOOD_DARK, CREAM)
+	for _, x in { -5, 5 } do
+		piece(board.CFrame, Vector3.new(0.4, 4.6, 0.4), CFrame.new(x, -1.1, 0.3), WOOD_DARK, M.Wood)
+	end
+	confetti((f * CFrame.new(0, 12, 2.5)).Position)
+end
+
+-- Piscina de bolas: muro bajo y redondo (se salta) con suelo blando, llena de bolas de bingo gigantes con su número
+-- que se empujan (KickBall, con Range: si salen lejos de la piscina vuelven solas).
+local function ballPit(c: Vector3, out: Vector3)
+	local R, H = 13, 2.4
+	local pr = Random.new(4545)
+	cyl(c, R * 2, 0.3, Color3.fromHex("#BFE3F7"), M.Fabric)
+	for k = 0, 35 do
+		local a = (k + 0.5) / 36 * 2 * math.pi
+		local p = c + Vector3.new(math.cos(a) * R, H / 2, math.sin(a) * R)
+		part({
+			Size = Vector3.new(2 * R * math.sin(math.pi / 36) + 0.35, H, 1.2), CFrame = CFrame.lookAt(p, Vector3.new(c.X, p.Y, c.Z)),
+			Color = if k % 2 == 0 then CREAM else Color3.fromHex("#FFB3CF"), Material = M.Fabric,
+		})
+	end
+	-- un escalón para entrar desde la plaza
+	local step = c - out * (R + 1.4)
+	part({ Size = Vector3.new(5, 1.2, 2.4), CFrame = CFrame.lookAt(step + Vector3.new(0, 0.6, 0), Vector3.new(c.X, step.Y + 0.6, c.Z)), Color = STONE, Material = M.Marble })
+	for i = 1, 30 do
+		local a, r = i * 2.39996, (R - 2.4) * math.sqrt(i / 30)
+		local at = c + Vector3.new(math.cos(a) * r, 2.1 + (i % 2) * 0.6, math.sin(a) * r)
+		local ball = sphere(at, 3.4, BALLS[i % #BALLS + 1], M.SmoothPlastic, {
+			Name = "BolaPiscina", Anchored = false, CustomPhysicalProperties = PhysicalProperties.new(0.25, 0.4, 0.5, 1, 1),
+		})
+		ball.CFrame = CFrame.new(at) * CFrame.Angles(pr:NextNumber(0, 6.3), pr:NextNumber(0, 6.3), 0)
+		local n = pr:NextInteger(1, 75)
+		for _, s in { -1, 1 } do
+			local disc = part({
+				Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.12, 1.9, 1.9), CFrame = ball.CFrame * CFrame.new(s * 1.62, 0, 0),
+				Color = CREAM, Anchored = false, Massless = true, CanCollide = false, CanQuery = false,
+			})
+			plate(disc, if s > 0 then Enum.NormalId.Right else Enum.NormalId.Left, tostring(n), NIGHT, NUMBER, 40).Size = UDim2.fromScale(0.62, 0.5)
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1 = ball, disc
+			weld.Parent = disc
+		end
+		ball:SetAttribute("Home", at)
+		ball:SetAttribute("Range", 26)
+		ball:AddTag("KickBall")
+	end
+end
+
+local SPARKLES = "rbxasset://textures/particles/sparkles_main.dds"
+
+-- Regalo diario: caja grande con cinta, lazo y unas chispas, junto a donde se aparece. Su botón abre el regalo del
+-- día (Attractions.server.luau, etiqueta DailyGift); cada cliente cambia el texto del botón si ya lo abrió hoy.
+local function giftBox(at: Vector3)
+	local f = CFrame.new(at) * CFrame.Angles(0, math.rad(25), 0)
+	local box = piece(f, Vector3.new(4.4, 3.4, 4.4), CFrame.new(0, 1.7, 0), RED)
+	piece(f, Vector3.new(4.9, 0.8, 4.9), CFrame.new(0, 3.75, 0), RED:Lerp(CREAM, 0.12))
+	for _, size in { Vector3.new(5, 4.3, 0.7), Vector3.new(0.7, 4.3, 5) } do
+		piece(f, size, CFrame.new(0, 2.05, 0), GOLD, M.Fabric, { CanCollide = false })
+	end
+	for _, s in { -1, 1 } do -- el lazo: dos lazadas y el nudo
+		piece(f, Vector3.new(1.8, 1.2, 0.5), CFrame.new(s, 4.6, 0) * CFrame.Angles(0, 0, s * -0.45), GOLD, M.Fabric, { CanCollide = false })
+	end
+	sphere((f * CFrame.new(0, 4.35, 0)).Position, 0.9, GOLD, M.Fabric, { CanCollide = false })
+	local tag = Instance.new("BillboardGui")
+	tag.Size, tag.StudsOffset, tag.MaxDistance, tag.LightInfluence = UDim2.fromScale(9, 1.8), Vector3.new(0, 4.8, 0), 70, 0
+	local label = Instance.new("TextLabel")
+	label.Size, label.BackgroundTransparency, label.TextScaled = UDim2.fromScale(1, 1), 1, true
+	label.FontFace, label.TextColor3, label.Text = TITLE, GOLD, "REGALO DIARIO"
+	local stroke = Instance.new("UIStroke")
+	stroke.Color, stroke.Thickness = NIGHT, 2
+	stroke.Parent = label
+	label.Parent = tag
+	tag.Parent = box
+	particles(box, {
+		Name = "Chispas", Texture = SPARKLES, Color = ColorSequence.new(Color3.fromHex("#FFE9A8")), Rate = 2, Lifetime = NumberRange.new(1, 1.6),
+		Speed = NumberRange.new(0.4, 1), Size = NumberSequence.new(0.4, 0), Transparency = NumberSequence.new(0.2, 1), SpreadAngle = Vector2.new(180, 180), LightEmission = 0.3,
+	})
+	prompt(box, "Abrir", "Regalo diario", 10)
+	box:AddTag("DailyGift")
+end
+
+-- Fotomatón: tarima con un marco dorado y su cartel y, delante, la cámara en su trípode. Su botón hace la foto en
+-- cada cliente (Attractions.client.luau, etiqueta PhotoBooth): la cámara se pone donde dice el atributo Camera.
+local function photoBooth(at: Vector3, camAt: Vector3)
+	local f = CFrame.lookAt(at, Vector3.new(camAt.X, at.Y, camAt.Z)) -- -Z: hacia la cámara
+	cyl(at, 7.8, 0.3, GOLD, M.Metal)
+	local stage = cyl(at, 7.2, 0.45, VELVET, M.Fabric)
+	for _, x in { -3.6, 3.6 } do
+		piece(f, Vector3.new(0.6, 8.4, 0.6), CFrame.new(x, 4.2, 3.2), GOLD, M.Metal)
+		sphere((f * CFrame.new(x, 8.7, 3.2)).Position, 1, GOLD, M.Metal)
+	end
+	piece(f, Vector3.new(9, 2.2, 0.3), CFrame.new(0, 9.2, 3.45), GOLD, M.Metal)
+	local board = piece(f, Vector3.new(8.6, 1.8, 0.4), CFrame.new(0, 9.2, 3.2), NIGHT)
+	sign(board, Enum.NormalId.Front, "FOTOMATÓN", GOLD, NIGHT)
+	for k = -3, 3 do
+		bulb((f * CFrame.new(k * 1.2, 8.05, 3)).Position, 0.45)
+	end
+	-- el trípode y la cámara, apuntando a la tarima
+	local head = camAt + Vector3.new(0, 4.8, 0)
+	for k = 0, 2 do
+		local a = k / 3 * 2 * math.pi
+		bar(camAt + Vector3.new(math.cos(a) * 1.4, 0, math.sin(a) * 1.4), head, 0.2, 0.2, METAL, M.Metal)
+	end
+	local view = CFrame.lookAt(head + Vector3.new(0, 0.6, 0), at + Vector3.new(0, 4.4, 0))
+	piece(view, Vector3.new(1.8, 1.2, 1.1), CFrame.new(), WOOD_DARK)
+	piece(view, Vector3.new(0.7, 0.9, 0.9), CFrame.new(0, 0, -0.85) * CFrame.Angles(0, math.rad(90), 0), METAL, M.Metal, { Shape = Enum.PartType.Cylinder })
+	stage:SetAttribute("Camera", view * CFrame.new(0, 0, -1.6)) -- delante del objetivo: que no se vea la cámara por dentro
+	prompt(stage, "Hacer una foto", "Fotomatón", 10)
+	stage:AddTag("PhotoBooth")
+end
+
+-- Fuente de los deseos: atril de latón al sur del estanque, de cara a quien llega, con la cuenta de deseos de la
+-- plaza y su botón (5 monedas; Attractions.server.luau, etiqueta Wish, escribe la cuenta y echa las monedas al
+-- agua, alrededor de Pond).
+local function wishingSpot(at: Vector3, reader: Vector3)
+	local f = CFrame.lookAt(at, Vector3.new(reader.X, at.Y, reader.Z)) -- -Z: hacia quien lo lee
+	cyl(at, 1.8, 0.3, BRASS, M.Metal)
+	cyl(at, 0.5, 3.2, BRASS, M.Metal)
+	local tilt = CFrame.new(0, 3.6, 0) * CFrame.Angles(math.rad(35), 0, 0)
+	local board = piece(f, Vector3.new(4.2, 2.4, 0.25), tilt, NIGHT)
+	piece(f, Vector3.new(4.5, 2.7, 0.2), tilt * CFrame.new(0, 0, 0.15), BRASS, M.Metal)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Placa"
+	gui.Face, gui.LightInfluence = Enum.NormalId.Front, 0.4
+	gui.SizingMode, gui.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 50
+	for _, spec in { { "Titulo", 0.08, 0.36, GOLD, TITLE, "FUENTE DE LOS DESEOS" }, { "Cuenta", 0.5, 0.4, CREAM, NUMBER, "" } } do
+		local label = Instance.new("TextLabel")
+		label.Name = spec[1]
+		label.Position, label.Size = UDim2.fromScale(0.06, spec[2]), UDim2.fromScale(0.88, spec[3])
+		label.BackgroundTransparency, label.TextScaled = 1, true
+		label.TextColor3, label.FontFace, label.Text = spec[4], spec[5], spec[6]
+		label.Parent = gui
+	end
+	gui.Parent = board
+	board:SetAttribute("Pond", Vector3.new(0, FLOOR + 0.8, 0)) -- el fondo del estanque de la fuente
+	prompt(board, "Pedir un deseo", "5 monedas", 10)
+	board:AddTag("Wish")
+end
+
+-- Montón de nieve con su cartel: su botón da bolas de nieve para tirar (Attractions.server.luau, etiqueta SnowPile).
+local function snowPile(at: Vector3, facing: Vector3)
+	local mound = sphere(at - Vector3.new(0, 1.2, 0), 6.4, SNOW, M.Snow)
+	sphere(at + Vector3.new(2, -1, 1.2), 4.2, SNOW, M.Snow)
+	sphere(at + Vector3.new(-2.2, -0.9, -0.8), 3.8, SNOW, M.Snow)
+	for k = 1, 4 do
+		local a = k / 4 * 2 * math.pi + 0.4
+		sphere(at + Vector3.new(math.cos(a) * 3.8, 0.45, math.sin(a) * 3.8), 0.9, SNOW, M.Snow, { CanCollide = false })
+	end
+	local f = CFrame.lookAt(at, at + facing)
+	piece(f, Vector3.new(0.4, 4.4, 0.4), CFrame.new(4.6, 2.2, 0), WOOD_DARK, M.Wood)
+	local board = piece(f, Vector3.new(5.2, 1.4, 0.25), CFrame.new(4.6, 4.2, -0.3), CREAM, M.WoodPlanks)
+	sign(board, Enum.NormalId.Front, "BOLAS DE NIEVE", Color3.fromHex("#3F6FC6"), CREAM)
+	prompt(mound, "Coger bolas", "Nieve", 10)
+	mound:AddTag("SnowPile")
+end
+
+-- Lo que se usa en la plaza: los cuatro rincones, el regalo diario y el fotomatón a los lados de donde se aparece, el
+-- atril de la fuente de los deseos y, en Navidad, dos montones de nieve para la guerra de bolas.
+local function plazaExtras()
+	local c, out = bay(225)
+	throne(c + out * 3, -out)
+	podium(bay(315))
+	floorCard(bay(135))
+	ballPit(bay(45))
+	giftBox(Vector3.new(-14, FLOOR, 52))
+	photoBooth(Vector3.new(14, FLOOR, 52), Vector3.new(14, FLOOR, 61))
+	wishingSpot(Vector3.new(0, FLOOR, 19.5), Vector3.new(0, FLOOR, 40))
+	if XMAS then
+		for _, s in { -1, 1 } do
+			snowPile(Vector3.new(s * 50, FLOOR, -30), Vector3.new(-s, 0, 0.6).Unit)
+		end
 	end
 end
 
@@ -1990,7 +2400,48 @@ local function cafe(at: Vector3, facing: Vector3)
 	goldenBall((f * CFrame.new(-4, 0, 11)).Position)
 end
 
+-- Seto alrededor de `c` a radio `r`, con una entrada de `gap` studs en cada ángulo de `gaps` (grados).
+local HEDGE = Color3.fromHex("#4F8A3C")
+local function hedgeRing(c: Vector3, r: number, gaps: { number }, gap: number)
+	local half = math.deg(gap / 2 / r)
+	table.sort(gaps)
+	for i, g in gaps do
+		local from, to = g + half, gaps[i % #gaps + 1] - half + (if i == #gaps then 360 else 0)
+		local n = math.max(1, math.ceil(math.rad(to - from) * r / 7))
+		for k = 0, n - 1 do
+			local a0, a1 = math.rad(from + (to - from) * k / n), math.rad(from + (to - from) * (k + 1) / n)
+			local p0 = c + Vector3.new(math.cos(a0) * r, 1.7, math.sin(a0) * r)
+			local p1 = c + Vector3.new(math.cos(a1) * r, 1.7, math.sin(a1) * r)
+			local d = (p1 - p0).Unit * 0.3 -- un poco más largos: sin rendijas por fuera
+			bar(p0 - d, p1 + d, 1.8, 3.4, HEDGE, M.Grass)
+		end
+	end
+end
+
+-- Arco de entrada con su nombre por las dos caras: dos columnas de piedra con remate dorado, viga de madera y
+-- flores al pie. `facing` = hacia donde mira el cartel (hacia quien llega).
+local function gateArch(at: Vector3, facing: Vector3, title: string, width: number)
+	local f = CFrame.lookAt(at, at + facing)
+	for _, x in { -width / 2 - 1.2, width / 2 + 1.2 } do
+		piece(f, Vector3.new(2.6, 0.8, 2.6), CFrame.new(x, 0.4, 0), STONE_DARK, M.Concrete)
+		piece(f, Vector3.new(1.8, 10.4, 1.8), CFrame.new(x, 5.6, 0), STONE, M.Limestone)
+		sphere((f * CFrame.new(x, 11.6, 0)).Position, 1.9, GOLD, M.Metal)
+		flowerBed((f * CFrame.new(x + math.sign(x) * 3, 0, 0)).Position, 3.6)
+	end
+	local beam = piece(f, Vector3.new(width + 5, 2.6, 1.2), CFrame.new(0, 9.4, 0), WOOD, M.Wood)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		sign(beam, face, title, CREAM, WOOD_DARK)
+	end
+	for k = -2, 2 do
+		bulb((f * CFrame.new(k * (width + 3) / 5, 8, -0.7)).Position, 0.55)
+	end
+end
+
 local function park()
+	-- el centro: losas redondas con borde de ladrillo bajo la noria (y tierra debajo, sin hierba que las atraviese)
+	dirtCircle(PARK, 26)
+	cyl(PARK, 63, 0.4, BRICK, M.Brick)
+	cyl(PARK, 60, 0.5, STONE, M.Pavement)
 	ferrisWheel(PARK, Vector3.zero, GOLD, 42, 14, "Noria")
 	swingSet(PARK + Vector3.new(-58, 0, 22), Vector3.new(0, 0, 1), 3)
 	for i, o in { Vector3.new(50, 0, 14), Vector3.new(66, 0, 24), Vector3.new(52, 0, 34) } do
@@ -1998,15 +2449,31 @@ local function park()
 	end
 	treehouse(PARK + Vector3.new(-62, 0, -40), Vector3.new(1, 0, 0.6).Unit)
 	cafe(PARK + Vector3.new(64, 0, -36), -Vector3.xAxis) -- la terraza cae justo en la rejilla de 4 del terreno
-	for _, z in { -150, -200, -250 } do
+	-- detrás de la noria, el tiovivo (gira solo); junto al camino, el puesto de palomitas
+	dirtCircle(PARK + Vector3.new(0, 0, -66), 12) -- que la hierba alta no tape la base del tiovivo
+	carousel(PARK + Vector3.new(0, 0, -66), Color3.fromHex("#2FB8FF"))
+	popcorn(PARK + Vector3.new(24, 0, 48), PARK + Vector3.new(0, 0, 48))
+	-- seto alrededor, con una entrada en cada punto cardinal; al sur, hacia la plaza, el arco del parque
+	hedgeRing(PARK, 95, { 0, 90, 180, 270 }, 18)
+	gateArch(PARK + Vector3.new(0, 0, 95), Vector3.zAxis, "PARQUE", 16)
+	-- el paseo desde la plaza: farolas y bancos a los lados (el camino mide 16)
+	for _, z in { -140, -175, -240 } do
 		for _, s in { -1, 1 } do
-			lamp(Vector3.new(s * 7, 0, z), z == -200)
-			bench(Vector3.new(s * 8, 0, z + 12), Vector3.new(-s, 0, 0))
+			lamp(Vector3.new(s * 10, 0, z), z == -175)
+			bench(Vector3.new(s * 11, 0, z + 12), Vector3.new(-s, 0, 0))
 		end
 	end
-	for _, x in { -30, 30 } do
-		flowerBed(PARK + Vector3.new(x, 0, 18), 7)
+	-- alrededor de las losas: bancos mirando a la noria, farolas y parterres
+	for i, deg in { 45, 135, 225, 315 } do
+		local a = math.rad(deg)
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		bench(PARK + dir * 35, -dir)
+		lamp(PARK + Vector3.new(math.cos(a + 0.35), 0, math.sin(a + 0.35)) * 34, i % 2 == 0)
 	end
+	for _, x in { -38, 38 } do
+		flowerBed(PARK + Vector3.new(x, 0, 14), 7)
+	end
+	ambience(PARK + Vector3.new(0, 8, 30), 9112831284, 0.35, 120)
 end
 
 -- ── El Pico Nevado y su teleférico ──
@@ -2106,7 +2573,7 @@ end
 local function cableCar(summit: Vector3)
 	local side = UPHILL:Cross(Vector3.yAxis)
 	local bottom = CABLE_BASE
-	local top = summit - UPHILL * 30
+	local top = summit - UPHILL * (PEAK_TOP - 2) -- el andén, al borde de la meseta
 	local up = Vector3.new(0, CABLE_HANG, 0)
 	local exits = {
 		CFrame.lookAt(bottom - UPHILL * 9 + Vector3.new(0, CABLE_LOW + 3, 0), bottom - UPHILL * 20 + Vector3.new(0, CABLE_LOW + 3, 0)),
@@ -2143,25 +2610,96 @@ local function snowman(at: Vector3, facing: Vector3)
 	end
 end
 
+-- Hoguera con piedras, troncos para sentarse (dos asientos en cada uno) y su luz cálida.
+local function campfire(at: Vector3)
+	for k = 1, 10 do
+		local a = k / 10 * 2 * math.pi
+		sphere(at + Vector3.new(math.cos(a) * 2.6, 0.25, math.sin(a) * 2.6), 1.1, ROCK, M.Slate)
+	end
+	for k = 1, 3 do
+		local a = k / 3 * math.pi
+		local d = Vector3.new(math.cos(a), 0, math.sin(a)) * 1.6
+		bar(at - d + Vector3.new(0, 0.35, 0), at + d + Vector3.new(0, 0.7, 0), 0.6, 0.6, WOOD_DARK, M.Wood)
+	end
+	local glow = part({ Name = "Hoguera", Size = Vector3.one, Position = at + Vector3.new(0, 1, 0), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
+	local fire = Instance.new("Fire")
+	fire.Size, fire.Heat = 4, 7
+	fire.Color, fire.SecondaryColor = Color3.fromRGB(255, 150, 70), Color3.fromRGB(255, 214, 120)
+	fire.Parent = glow
+	light(glow, Color3.fromRGB(255, 170, 100), 20, 1.1)
+	ambience(at + Vector3.new(0, 2, 0), 121442216641422, 0.4, 40)
+	for k = 0, 3 do
+		local a = (k + 0.5) / 4 * 2 * math.pi
+		local spot = at + Vector3.new(math.cos(a) * 7, 0, math.sin(a) * 7)
+		local along = Vector3.new(-math.sin(a), 0, math.cos(a))
+		local center = spot + Vector3.new(0, 0.85, 0)
+		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 1.7, 1.7), CFrame = CFrame.lookAt(center, center + along) * CFrame.Angles(0, math.rad(90), 0), Color = WOOD, Material = M.Wood })
+		for _, s in { -1.4, 1.4 } do
+			seat(spot + along * s + Vector3.new(0, 1.7, 0), at)
+		end
+	end
+end
+
+-- Catalejo sobre su pie, apuntando a `target`: su botón enseña de cerca lo que mira (Attractions.client.luau,
+-- etiqueta Telescope, atributo Look).
+local function telescope(at: Vector3, target: Vector3)
+	cyl(at, 1.6, 0.4, METAL, M.Metal)
+	cyl(at, 0.4, 3.8, BRASS, M.Metal)
+	local f = CFrame.lookAt(at + Vector3.new(0, 4.3, 0), target)
+	local tube = piece(f, Vector3.new(3.4, 0.7, 0.7), CFrame.new(0, 0, -0.6) * CFrame.Angles(0, math.rad(90), 0), BRASS, M.Metal, { Shape = Enum.PartType.Cylinder })
+	piece(f, Vector3.new(0.5, 1, 1), CFrame.new(0, 0, -2.3) * CFrame.Angles(0, math.rad(90), 0), METAL, M.Metal, { Shape = Enum.PartType.Cylinder })
+	tube:SetAttribute("Look", target)
+	prompt(tube, "Mirar", "Catalejo", 8)
+	tube:AddTag("Telescope")
+end
+
 local function peak()
 	-- capas de terreno con la forma de PEAK_H·(1 − (d − meseta)/(falda − meseta))^1,6: falda suave, cima empinada
 	for top = 4, PEAK_H, 4 do
 		local r = PEAK_TOP + (PEAK_R - PEAK_TOP) * (1 - (top / PEAK_H) ^ (1 / 1.6))
 		terrain:FillCylinder(CFrame.new(PEAK.X, top - 4, PEAK.Z), 4, r, if top > 150 then M.Snow elseif top > 30 then M.Rock else M.Grass)
 	end
-	-- la cima, cuando el terreno ya responde a los rayos (ver grove)
+	-- la cima, cuando el terreno ya responde a los rayos (ver grove). Sitios en (cuesta arriba, a un lado) desde el
+	-- centro: el andén del teleférico llega desde (−58, 0) con su rampa hasta (−22, 0); la bola dorada, en (14, −24)
 	table.insert(groves, function()
 		local hit = workspace:Raycast(PEAK + Vector3.new(0, PEAK_H + 100, 0), Vector3.new(0, -PEAK_H - 150, 0), groundParams)
 		local summit = Vector3.new(PEAK.X, if hit then hit.Position.Y else PEAK_H, PEAK.Z)
 		local side = UPHILL:Cross(Vector3.yAxis)
+		local function at(u: number, s: number): Vector3
+			return summit + UPHILL * u + side * s
+		end
 		cableCar(summit)
-		-- el cenador VIP a un lado del andén, con su pantalla
-		local hutAt = summit - side * 17 - UPHILL * 4
+		zoneSpots.cima = CFrame.lookAt(at(-12, 0) + Vector3.new(0, 3.5, 0), at(0, 0) + Vector3.new(0, 3.5, 0))
+		-- el mirador VIP al fondo: el cenador con la mesa, la pantalla de espaldas al precipicio, una barandilla
+		-- por el borde con farolillos y dos bancos mirando a las vistas
+		local hutAt = at(32, 4)
 		local deck = gazebo(hutAt, 8, 8, WOOD_DARK, { SNOW, WOOD_DARK, SNOW })
 		vipTable(hutAt + Vector3.new(0, deck, 0), 4, Color3.fromHex("#1F4E79"))
-		screenStand(hutAt + UPHILL * 11, hutAt, GOLD)
-		-- hito con bandera, muñeco de nieve y un banco con vistas
-		local flagAt = summit + side * 14 + UPHILL * 10
+		screenStand(at(44, 4), hutAt, GOLD)
+		local prev: Vector3? = nil
+		for k = -9, 9 do
+			local a = math.rad(k * 8)
+			local p = at(math.cos(a) * 55, math.sin(a) * 55)
+			cyl(p - Vector3.new(0, 1, 0), 0.6, 4.4, WOOD_DARK, M.Wood)
+			if prev then
+				for _, y in { 1.6, 3 } do
+					bar(prev + Vector3.new(0, y, 0), p + Vector3.new(0, y, 0), 0.35, 0.35, WOOD, M.Wood)
+				end
+			end
+			if k % 3 == 0 then
+				local b = bulb(p + Vector3.new(0, 3.85, 0), 0.9)
+				if k % 9 == 0 then
+					light(b, Color3.fromRGB(255, 205, 140), 14, 0.6)
+				end
+			end
+			prev = p
+		end
+		for _, s in { -1, 1 } do
+			local b = at(47, s * 20)
+			bench(b, (b - summit) * Vector3.new(1, 0, 1))
+		end
+		-- hito con bandera, muñeco de nieve, la hoguera y un montón de nieve para tirar bolas (todo el año)
+		local flagAt = at(6, 30)
 		for k = 1, 4 do
 			sphere(flagAt + Vector3.new(0, k * 1.2 - 0.4, 0), 4.2 - k * 0.7, ROCK, M.Slate)
 		end
@@ -2171,8 +2709,15 @@ local function peak()
 		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
 			sign(flag, face, "CIMA", CREAM, RED:Lerp(Color3.new(0, 0, 0), 0.4))
 		end
-		snowman(summit + side * 15 - UPHILL * 3, -UPHILL)
-		bench(summit + UPHILL * 24, UPHILL)
+		snowman(at(0, -34), -UPHILL)
+		campfire(at(-14, -22))
+		snowPile(at(-14, 18), -side)
+		-- catalejos por el borde, cada uno mirando a un sitio de abajo
+		for _, t in { { 140, Vector3.new(0, 40, 0) }, { -140, LAKE + Vector3.new(0, 8, 0) }, { 95, FIELD + Vector3.new(0, 4, 0) }, { -95, PARK + Vector3.new(0, 30, 0) } } do
+			local a = math.rad(t[1])
+			telescope(at(math.cos(a) * 50, math.sin(a) * 50), t[2])
+		end
+		ambience(summit + Vector3.new(0, 6, 0), 9112832297, 0.3, 90)
 		goldenBall(summit - side * 24 + UPHILL * 14)
 		-- y otra a media ladera
 		local slope = PEAK + side * 80 + UPHILL * 60
@@ -2196,35 +2741,6 @@ local function crystal(at: Vector3, color: Color3, size: number, lit: boolean)
 	end
 	if lit and tip then
 		light(tip, color, 12, 0.7)
-	end
-end
-
--- Hoguera con piedras, troncos para sentarse (dos asientos en cada uno) y su luz cálida.
-local function campfire(at: Vector3)
-	for k = 1, 10 do
-		local a = k / 10 * 2 * math.pi
-		sphere(at + Vector3.new(math.cos(a) * 2.6, 0.25, math.sin(a) * 2.6), 1.1, ROCK, M.Slate)
-	end
-	for k = 1, 3 do
-		local a = k / 3 * math.pi
-		local d = Vector3.new(math.cos(a), 0, math.sin(a)) * 1.6
-		bar(at - d + Vector3.new(0, 0.35, 0), at + d + Vector3.new(0, 0.7, 0), 0.6, 0.6, WOOD_DARK, M.Wood)
-	end
-	local glow = part({ Name = "Hoguera", Size = Vector3.one, Position = at + Vector3.new(0, 1, 0), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
-	local fire = Instance.new("Fire")
-	fire.Size, fire.Heat = 4, 7
-	fire.Color, fire.SecondaryColor = Color3.fromRGB(255, 150, 70), Color3.fromRGB(255, 214, 120)
-	fire.Parent = glow
-	light(glow, Color3.fromRGB(255, 170, 100), 20, 1.1)
-	for k = 0, 3 do
-		local a = (k + 0.5) / 4 * 2 * math.pi
-		local spot = at + Vector3.new(math.cos(a) * 7, 0, math.sin(a) * 7)
-		local along = Vector3.new(-math.sin(a), 0, math.cos(a))
-		local center = spot + Vector3.new(0, 0.85, 0)
-		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(6, 1.7, 1.7), CFrame = CFrame.lookAt(center, center + along) * CFrame.Angles(0, math.rad(90), 0), Color = WOOD, Material = M.Wood })
-		for _, s in { -1.4, 1.4 } do
-			seat(spot + along * s + Vector3.new(0, 1.7, 0), at)
-		end
 	end
 end
 
@@ -2279,6 +2795,37 @@ local function cave()
 		stoneLantern(hall + Vector3.new(x, 1, 6), true)
 	end
 	screenStand(hall + Vector3.new(0, 1, -16), hall + Vector3.new(0, 1, 10), GOLD)
+	-- la sala VIP: su cartel colgado a la entrada, cordones de terciopelo alrededor de la mesa (abiertos por delante)
+	-- y una lámpara de cristales colgada del techo
+	local board = part({ Size = Vector3.new(12, 2.2, 0.4), Position = Vector3.new(CAVE.X, 13, hall.Z + 25), Color = NIGHT })
+	sign(board, Enum.NormalId.Back, "SALA VIP", GOLD, NIGHT)
+	for _, x in { -4, 4 } do
+		cyl(Vector3.new(CAVE.X + x, 14.1, hall.Z + 25), 0.15, 3, GOLD, M.Metal, { CanCollide = false })
+	end
+	local prev: Vector3? = nil
+	for k = 0, 7 do
+		local a = math.rad(112.5 + k * 45)
+		local p = hall + Vector3.new(math.cos(a) * 10, 1, math.sin(a) * 10 - 2)
+		cyl(p, 0.9, 0.3, BRASS, M.Metal)
+		cyl(p, 0.35, 3, BRASS, M.Metal)
+		sphere(p + Vector3.new(0, 3.2, 0), 0.6, BRASS, M.Metal)
+		if prev then
+			bar(prev + Vector3.new(0, 2.7, 0), p + Vector3.new(0, 2.7, 0), 0.25, 0.25, VELVET, M.Fabric, { CanCollide = false })
+		end
+		prev = p
+	end
+	local hang = hall + Vector3.new(0, 18, -2)
+	cyl(hang, 0.25, 28, GOLD, M.Metal, { CanCollide = false })
+	local ring = cyl(hang - Vector3.new(0, 0.2, 0), 7, 0.4, GOLD, M.Metal, { CanCollide = false })
+	for k = 1, 10 do
+		local a = k / 10 * 2 * math.pi
+		part({
+			Size = Vector3.new(0.6, 2.2, 0.6), CFrame = CFrame.new(hang + Vector3.new(math.cos(a) * 3.2, -1.4, math.sin(a) * 3.2)) * CFrame.Angles(0, a, 0),
+			Color = CRYSTALS[k % 3 + 1], Material = M.Glass, Transparency = 0.2, CanCollide = false, CastShadow = false,
+		})
+	end
+	sphere(hang - Vector3.new(0, 1.6, 0), 1.6, CRYSTALS[2], M.Glass, { Transparency = 0.2, CanCollide = false, CastShadow = false })
+	light(ring, Color3.fromRGB(230, 214, 255), 28, 0.8)
 	goldenBall(hall + Vector3.new(19, 1, -12))
 	-- fuera, junto al camino: la hoguera (y una bola dorada tras un tronco)
 	local fireAt = Vector3.new(CAVE.X + 16, 0, CAVE.Z + 200)
@@ -2404,8 +2951,17 @@ local function lake()
 	end
 	for _, o in { Vector3.new(-16, 1.6, 8), Vector3.new(15, 1.6, 11), Vector3.new(13, 1.6, -14), Vector3.new(-14, 1.6, -12) } do
 		palm(LAKE + o, rng:NextNumber(11, 14))
+		-- un cordel de bombillas del alero del cenador a cada palmera
+		local out = Vector3.new(o.X, 0, o.Z).Unit
+		lights(hutAt + out * 9.5 + Vector3.new(0, 8.4, 0), LAKE + o + Vector3.new(0, 8.6, 0) - out * 0.6, 1)
 	end
 	stoneLantern(LAKE + Vector3.new(-6, 2, -14), true)
+	-- llegando del muelle: el arco de la isla y dos parterres
+	gateArch(Vector3.new(LAKE.X, 1.6, LAKE.Z - 25), -Vector3.zAxis, "ISLA VIP", 8)
+	for _, x in { -8, 8 } do
+		flowerBed(LAKE + Vector3.new(x, 1.8, -19), 5)
+	end
+	ambience(Vector3.new(LAKE.X, 2, shore + 6), 9120572331, 0.4, 110)
 	goldenBall(LAKE + Vector3.new(-12, 2, 15))
 	-- la playa del norte: mesas de picnic y tumbonas con sombrilla, mirando al lago
 	for _, deg in { -62, -118 } do
@@ -2542,21 +3098,44 @@ local function salon(c: Vector3, facing: Vector3)
 		cyl(pot, 3, 2.2, STONE, M.Marble)
 		sphere(pot + Vector3.new(0, 4, 0), 3.8, LEAF, M.Grass)
 		lamp((f * CFrame.new(x * 1.6, 0, -20)).Position, true)
+		-- en la explanada, una fuente pequeña de mármol a cada lado de la alfombra
+		local basin = (f * CFrame.new(x, 0.1, -30)).Position
+		cyl(basin, 6.4, 0.8, STONE, M.Marble)
+		cyl(basin + Vector3.new(0, 0.6, 0), 5.6, 0.4, Color3.fromHex("#5DB8CF"), M.Glass, { Transparency = 0.25, Reflectance = 0.2 })
+		for k = 1, 12 do
+			part({ Size = Vector3.new(1.6, 0.6, 0.5), CFrame = CFrame.new(basin + Vector3.new(0, 1.1, 0)) * CFrame.Angles(0, k / 12 * 2 * math.pi, 0) * CFrame.new(0, 0, 2.95), Color = STONE, Material = M.Marble })
+		end
+		cyl(basin, 0.9, 3.6, STONE, M.Marble)
+		cyl(basin + Vector3.new(0, 3.6, 0), 2.6, 0.45, GOLD, M.Metal)
+		local spout = sphere(basin + Vector3.new(0, 4.35, 0), 0.8, GOLD, M.Metal)
+		particles(spout, {
+			Name = "Agua", EmissionDirection = Enum.NormalId.Top, Rate = 16, Speed = NumberRange.new(5, 6), Lifetime = NumberRange.new(0.75, 0.9),
+			Size = NumberSequence.new(0.28, 0.12), SpreadAngle = Vector2.new(16, 16), Acceleration = Vector3.new(0, -26, 0),
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(0.8, 0.5), NumberSequenceKeypoint.new(1, 1) }),
+		})
+		-- y, a los lados del pabellón, setos recortados en forma de cono
+		local topiary = (f * CFrame.new(x * 1.9, 0, -13)).Position
+		cyl(topiary, 3.2, 1.8, STONE, M.Marble)
+		for k, d in { 3.6, 2.8, 2 } do
+			sphere(topiary + Vector3.new(0, 1.6 + k * 1.5, 0), d, LEAF:Lerp(Color3.fromHex("#2D6A3E"), 0.3), M.Grass)
+		end
 	end
 	goldenBall((f * CFrame.new(-6, 0, 19)).Position)
 end
 
 -- ── El campo de fútbol ──
 
--- Portería en `at` mirando hacia `toward`: postes, larguero, red (que no deja pasar el balón) y el sensor de gol
--- (etiqueta Goal: el servidor mira si un balón está dentro).
-local function goal(at: Vector3, toward: Vector3)
+local TEAMS = { AZUL = Color3.fromHex("#2F7FD8"), ROJO = Color3.fromHex("#D8433F") }
+
+-- Portería en `at` mirando hacia `toward`: postes, larguero del color de su equipo, red (que no deja pasar el
+-- balón) y el sensor de gol (etiqueta Goal: el servidor mira si un balón está dentro y suma el gol a `scorer`).
+local function goal(at: Vector3, toward: Vector3, color: Color3, scorer: string)
 	local f = CFrame.lookAt(at, Vector3.new(toward.X, at.Y, toward.Z)) -- -Z: hacia el campo; la red, detrás
 	local WHITE = Color3.fromHex("#F4F4EE")
 	for _, x in { -7, 7 } do
 		piece(f, Vector3.new(0.6, 7, 0.6), CFrame.new(x, 3.5, 0), WHITE, M.Metal)
 	end
-	piece(f, Vector3.new(14.6, 0.6, 0.6), CFrame.new(0, 7, 0), WHITE, M.Metal)
+	piece(f, Vector3.new(14.6, 0.6, 0.6), CFrame.new(0, 7, 0), color, M.Metal)
 	local function net(size: Vector3, offset: CFrame)
 		piece(f, size, offset, WHITE, M.Fabric, { Transparency = 0.55, CastShadow = false })
 	end
@@ -2566,6 +3145,7 @@ local function goal(at: Vector3, toward: Vector3)
 	end
 	net(Vector3.new(14, 0.15, 5), CFrame.new(0, 7, 2.5))
 	local sensor = piece(f, Vector3.new(13, 6.4, 4.2), CFrame.new(0, 3.2, 2.7), WHITE, nil, { Name = "Gol", Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
+	sensor:SetAttribute("Team", scorer)
 	sensor:AddTag("Goal")
 end
 
@@ -2619,12 +3199,351 @@ local function field(c: Vector3)
 		line(x0, -16, x1, -16)
 		line(x1, -16, x1, 16)
 		line(x1, 16, x0, 16)
-		goal(c + Vector3.new(s * (L / 2 + 0.3), top, 0), c + Vector3.new(0, top, 0))
+		-- la del oeste es la portería del equipo azul: un gol en ella suma para el rojo (y al revés)
+		goal(c + Vector3.new(s * (L / 2 + 0.3), top, 0), c + Vector3.new(0, top, 0), if s < 0 then TEAMS.AZUL else TEAMS.ROJO, if s < 0 then "ROJO" else "AZUL")
 	end
 	kickBall(c + Vector3.new(-12, top + 1.7, 0), Color3.new(1, 1, 1))
 	kickBall(c + Vector3.new(12, top + 1.7, 0), GOLD)
-	bleachers(c + Vector3.new(0, 0, W / 2 + 9), Vector3.new(0, 0, -1), 30)
+	bleachers(c + Vector3.new(0, 0, W / 2 + 12), Vector3.new(0, 0, -1), 30)
+	-- valla blanca por el borde del césped, con entrada por el camino de la plaza (al norte) y por las gradas (al sur)
+	local WHITE = Color3.fromHex("#F4F4EE")
+	local function at(x: number, z: number): Vector3
+		return c + Vector3.new(x, top, z)
+	end
+	local function fence(a: Vector3, b: Vector3)
+		local n = math.max(1, math.round((b - a).Magnitude / 7))
+		for k = 0, n do
+			cyl(a:Lerp(b, k / n), 0.5, 3, WHITE, M.Wood)
+		end
+		for _, y in { 0.9, 2.3 } do
+			bar(a + Vector3.new(0, y, 0), b + Vector3.new(0, y, 0), 0.25, 0.4, WHITE, M.Wood)
+		end
+	end
+	local X, Z, gate = L / 2 + 6, W / 2 + 8, -c.X -- el camino de la plaza llega por x = 0
+	fence(at(-X, -Z), at(gate - 6, -Z))
+	fence(at(gate + 6, -Z), at(X, -Z))
+	fence(at(-X, Z), at(-6, Z))
+	fence(at(6, Z), at(X, Z))
+	fence(at(-X, -Z), at(-X, Z))
+	fence(at(X, -Z), at(X, Z))
+	-- banderines en los córners y cuatro focos por fuera
+	for _, x in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			local corner = at(x * L / 2, z * W / 2)
+			cyl(corner, 0.15, 4, WHITE, M.Metal, { CanCollide = false })
+			part({ Size = Vector3.new(1.4, 1, 0.06), Position = corner + Vector3.new(-x * 0.7, 3.4, 0), Color = if z < 0 then GOLD else RED, Material = M.Fabric, CanCollide = false })
+			local foot = c + Vector3.new(x * (X + 4), 0, z * (Z + 4))
+			cyl(foot, 1.6, 0.6, METAL, M.Metal)
+			cyl(foot, 0.9, 22, METAL, M.Metal)
+			local head = CFrame.lookAt(foot + Vector3.new(0, 22.5, 0), c + Vector3.new(0, 6, 0))
+			piece(head, Vector3.new(6.4, 4, 0.8), CFrame.new(), METAL, M.Metal)
+			for i = -1, 1 do
+				for j = -1, 0 do
+					sphere((head * CFrame.new(i * 2, j * 1.8 + 0.9, -0.45)).Position, 1.3, Color3.fromHex("#FFF6DA"), M.Glass, { CanCollide = false, CastShadow = false })
+				end
+			end
+		end
+	end
+	-- un banquillo por equipo al norte, mirando al campo
+	for _, s in { -1, 1 } do
+		local f = CFrame.lookAt(c + Vector3.new(s * 26, 0, -Z - 6), c + Vector3.new(s * 26, 0, 0))
+		local color = if s < 0 then TEAMS.AZUL else TEAMS.ROJO
+		piece(f, Vector3.new(11, 4.6, 0.4), CFrame.new(0, 2.3, 2.2), color)
+		for _, x in { -5.3, 5.3 } do
+			piece(f, Vector3.new(0.4, 4.6, 4.4), CFrame.new(x, 2.3, 0.2), color)
+		end
+		piece(f, Vector3.new(11.6, 0.3, 5.2), CFrame.new(0, 4.75, 0), GLASS, M.Glass, { Transparency = 0.4, CastShadow = false })
+		for _, x in { -2.6, 2.6 } do
+			bench((f * CFrame.new(x, 0, 0.6)).Position, f.LookVector)
+		end
+	end
+	-- el marcador, de cara a las gradas (lo escribe el servidor: etiqueta Scoreboard)
+	local sf = CFrame.lookAt(c + Vector3.new(0, 0, -Z - 14), c)
+	for _, x in { -8, 8 } do
+		piece(sf, Vector3.new(0.8, 10, 0.8), CFrame.new(x, 5, 0.5), METAL, M.Metal)
+	end
+	piece(sf, Vector3.new(21, 9, 0.6), CFrame.new(0, 13.4, 0.35), METAL, M.Metal)
+	local board = piece(sf, Vector3.new(20, 8, 0.4), CFrame.new(0, 13.4, 0), NIGHT)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Marcador"
+	gui.Face, gui.LightInfluence = Enum.NormalId.Front, 0
+	gui.SizingMode, gui.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 30
+	for _, spec in {
+		{ "EquipoAzul", 0.04, 0.06, 0.42, 0.28, "AZUL", TEAMS.AZUL, TITLE }, { "EquipoRojo", 0.54, 0.06, 0.42, 0.28, "ROJO", TEAMS.ROJO, TITLE },
+		{ "Azul", 0.04, 0.36, 0.42, 0.58, "0", CREAM, NUMBER }, { "Rojo", 0.54, 0.36, 0.42, 0.58, "0", CREAM, NUMBER }, { "Raya", 0.46, 0.36, 0.08, 0.58, "-", CREAM, NUMBER },
+	} do
+		local label = Instance.new("TextLabel")
+		label.Name = spec[1]
+		label.Position, label.Size = UDim2.fromScale(spec[2], spec[3]), UDim2.fromScale(spec[4], spec[5])
+		label.BackgroundTransparency, label.TextScaled = 1, true
+		label.Text, label.TextColor3, label.FontFace = spec[6], spec[7], spec[8]
+		label.Parent = gui
+	end
+	gui.Parent = board
+	board:AddTag("Scoreboard")
+	zoneSpots.campo = CFrame.lookAt(c + Vector3.new(gate, 3.5, -Z - 8), c + Vector3.new(0, 3.5, 0))
 	goldenBall(c + Vector3.new(14, 0, W / 2 + 24))
+end
+
+-- ── Más sitios para pasear ──
+
+local PICNIC = Vector3.new(200, 0, 160)
+local MAZE = Vector3.new(-150, 0, 105)
+local POND = Vector3.new(160, 0, -75)
+local BAND = Vector3.new(-150, 0, -140)
+
+-- Mantel de cuadros en el suelo con su cesta y un par de manzanas.
+local function blanket(at: Vector3, angle: number, color: Color3)
+	local f = CFrame.new(at) * CFrame.Angles(0, angle, 0)
+	for i = 0, 3 do
+		for j = 0, 3 do
+			piece(f, Vector3.new(1.3, 0.08, 1.3), CFrame.new((i - 1.5) * 1.3, 0.1, (j - 1.5) * 1.3), if (i + j) % 2 == 0 then color else CREAM, M.Fabric, { CanCollide = false })
+		end
+	end
+	piece(f, Vector3.new(1.6, 1, 1.1), CFrame.new(1.3, 0.6, -1.2), WOOD_LIGHT, M.Wood)
+	for _, x in { 0.65, 1.95 } do
+		piece(f, Vector3.new(0.15, 0.8, 0.15), CFrame.new(x, 1.45, -1.2), WOOD, M.Wood, { CanCollide = false })
+	end
+	piece(f, Vector3.new(1.45, 0.15, 0.15), CFrame.new(1.3, 1.85, -1.2), WOOD, M.Wood, { CanCollide = false })
+	sphere((f * CFrame.new(-0.8, 0.42, 0.6)).Position, 0.6, RED, M.SmoothPlastic, { CanCollide = false })
+	sphere((f * CFrame.new(-0.1, 0.38, 1)).Position, 0.5, Color3.fromHex("#8BD346"), M.SmoothPlastic, { CanCollide = false })
+end
+
+-- Barbacoa de tres patas con salchichas, brasas que dan una luz cálida y un humo que sube despacio.
+local function barbecue(at: Vector3)
+	for k = 0, 2 do
+		local a = k / 3 * 2 * math.pi
+		bar(at + Vector3.new(math.cos(a) * 1.3, 0, math.sin(a) * 1.3), at + Vector3.new(0, 2.6, 0), 0.25, 0.25, METAL, M.Metal)
+	end
+	cyl(at + Vector3.new(0, 2.4, 0), 3.2, 1, METAL, M.Metal)
+	local coals = cyl(at + Vector3.new(0, 3.3, 0), 2.8, 0.12, Color3.fromHex("#E0703A"), M.SmoothPlastic)
+	light(coals, Color3.fromRGB(255, 150, 80), 9, 0.5)
+	for k = -1, 1 do
+		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.5, 0.38, 0.38), Position = at + Vector3.new(0, 3.6, k * 0.6), Color = Color3.fromHex("#A8502C"), CanCollide = false })
+	end
+	local smoke = part({ Name = "Humo", Size = Vector3.one, Position = at + Vector3.new(0, 4, 0), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false })
+	particles(smoke, {
+		Name = "Humo", EmissionDirection = Enum.NormalId.Top, Rate = 3, Speed = NumberRange.new(1.5, 2.5), Lifetime = NumberRange.new(3, 4.5),
+		Size = NumberSequence.new(1, 3.5), Transparency = NumberSequence.new(0.65, 1), Color = ColorSequence.new(Color3.fromHex("#ECE8E2")),
+		SpreadAngle = Vector2.new(12, 12), Acceleration = Vector3.new(0.6, 0.3, 0.2), Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-8, 8),
+	})
+end
+
+-- Área de picnic: un claro de césped corto con mesas de picnic (sombrilla una sí y una no), manteles de cuadros, una
+-- barbacoa, un mástil con cordeles de bombillas hasta las farolas, su cartel y árboles alrededor.
+local function picnicArea(c: Vector3)
+	dirtCircle(c, 34, nil, M.LeafyGrass)
+	for k = 1, 6 do
+		local a = (k - 0.5) / 6 * 2 * math.pi
+		local at = c + Vector3.new(math.cos(a), 0, math.sin(a)) * 21
+		picnic(at, c - at)
+		if k % 2 == 0 then
+			parasol(at, FLAGS[k])
+		end
+	end
+	for k, deg in { 70, 190, 310 } do
+		local a = math.rad(deg)
+		blanket(c + Vector3.new(math.cos(a), 0, math.sin(a)) * 11, a, FLAGS[k + 1])
+	end
+	barbecue(c + Vector3.new(-3.4, 0, -9.4))
+	cyl(c, 1.4, 0.5, STONE_DARK, M.Concrete)
+	cyl(c, 0.6, 12, WOOD, M.Wood)
+	sphere(c + Vector3.new(0, 12.3, 0), 1, GOLD, M.Metal)
+	for k = 0, 3 do
+		local a = math.rad(45 + k * 90)
+		local post = c + Vector3.new(math.cos(a), 0, math.sin(a)) * 30
+		lamp(post, k % 2 == 0)
+		lights(c + Vector3.new(0, 11.4, 0), post + Vector3.new(0, 9.6, 0), 1.4)
+	end
+	local f = CFrame.lookAt(c + Vector3.new(-36, 0, 12), c + Vector3.new(-80, 0, 12)) -- de cara a quien llega por el camino
+	for _, x in { -4.6, 4.6 } do -- a los lados del cartel: delante taparían las letras
+		piece(f, Vector3.new(0.6, 6.4, 0.6), CFrame.new(x, 3.2, 0), WOOD_DARK, M.Wood)
+	end
+	local board = piece(f, Vector3.new(8.6, 2, 0.4), CFrame.new(0, 5.2, 0), CREAM, M.WoodPlanks)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		sign(board, face, "ÁREA DE PICNIC", VERMILION, CREAM)
+	end
+	for k = 1, 9 do
+		local a = k / 9 * 2 * math.pi + 0.2
+		if math.abs(math.cos(a) + 1) > 0.15 then -- ninguno delante de la entrada (al oeste)
+			tree(c + Vector3.new(math.cos(a), 0, math.sin(a)) * rng:NextNumber(40, 46), rng:NextNumber(1.1, 1.5), leafColor())
+		end
+	end
+	ambience(c + Vector3.new(0, 6, 0), 9112742473, 0.35, 70)
+	zoneSpots.picnic = CFrame.lookAt(c + Vector3.new(-42, 3.5, 0), c + Vector3.new(0, 3.5, 0))
+end
+
+-- Laberinto de setos: 7×7 casillas de 8 (el camino sale de su propia semilla: siempre el mismo), entrada al este y,
+-- en el centro, una copa dorada. Llegar a ella lo celebra cada cliente (Attractions.client.luau, etiqueta MazeGoal).
+-- Los setos miden 8: más de lo que se salta.
+local function maze(c: Vector3)
+	local N, CELL, H = 7, 8, 8
+	local half, entrance = N * CELL / 2, 4
+	local mr = Random.new(61)
+	local seen, eastOpen, southOpen = {}, {}, {}
+	local function key(i: number, j: number): number
+		return i * 100 + j
+	end
+	-- el camino: recorrido en profundidad desde una esquina, abriendo la pared hacia cada casilla nueva
+	local stack = { { 1, 1 } }
+	seen[key(1, 1)] = true
+	while #stack > 0 do
+		local i, j = stack[#stack][1], stack[#stack][2]
+		local options = {}
+		for _, d in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+			local ni, nj = i + d[1], j + d[2]
+			if ni >= 1 and ni <= N and nj >= 1 and nj <= N and not seen[key(ni, nj)] then
+				table.insert(options, { ni, nj })
+			end
+		end
+		if #options == 0 then
+			table.remove(stack)
+		else
+			local ni, nj = table.unpack(options[mr:NextInteger(1, #options)])
+			if ni ~= i then
+				eastOpen[key(math.min(i, ni), j)] = true
+			else
+				southOpen[key(i, math.min(j, nj))] = true
+			end
+			seen[key(ni, nj)] = true
+			table.insert(stack, { ni, nj })
+		end
+	end
+	local function corner(i: number, j: number): Vector3
+		return c + Vector3.new(i * CELL - half, 0, j * CELL - half)
+	end
+	local function hedge(a: Vector3, b: Vector3)
+		local mid = (a + b) / 2 + Vector3.new(0, H / 2, 0)
+		part({ Size = Vector3.new(1.6, H, (b - a).Magnitude + 1.6), CFrame = CFrame.lookAt(mid, b + Vector3.new(0, H / 2, 0)), Color = HEDGE, Material = M.Grass })
+	end
+	for i = 0, N do -- paredes de norte a sur (entre las columnas i e i + 1)
+		for j = 1, N do
+			local open = if i == 0 then false elseif i == N then j == entrance else eastOpen[key(i, j)]
+			if not open then
+				hedge(corner(i, j - 1), corner(i, j))
+			end
+		end
+	end
+	for j = 0, N do -- paredes de oeste a este (entre las filas j y j + 1)
+		for i = 1, N do
+			if j == 0 or j == N or not southOpen[key(i, j)] then
+				hedge(corner(i - 1, j), corner(i, j))
+			end
+		end
+	end
+	-- en el centro, la copa sobre su pedestal (la casilla central cae en `c`)
+	cyl(c, 3.4, 2.4, STONE, M.Marble)
+	cyl(c + Vector3.new(0, 2.4, 0), 1.6, 0.35, GOLD, M.Metal)
+	cyl(c + Vector3.new(0, 2.75, 0), 0.45, 1, GOLD, M.Metal)
+	local cup = cyl(c + Vector3.new(0, 3.75, 0), 2.2, 1.7, GOLD, M.Metal)
+	for _, s in { -1, 1 } do
+		part({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 1.3, 1.3), Position = c + Vector3.new(s * 1.25, 4.6, 0), Color = GOLD, Material = M.Metal })
+	end
+	particles(cup, {
+		Name = "Chispas", Texture = SPARKLES, Color = ColorSequence.new(Color3.fromHex("#FFE9A8")), Rate = 2, Lifetime = NumberRange.new(1, 1.6),
+		Speed = NumberRange.new(0.4, 1), Size = NumberSequence.new(0.4, 0), Transparency = NumberSequence.new(0.2, 1), SpreadAngle = Vector2.new(180, 180), LightEmission = 0.3,
+	})
+	part({ Name = "Meta", Size = Vector3.new(6, 7, 6), Position = c + Vector3.new(0, 3.5, 0), Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false }):AddTag("MazeGoal")
+	-- la entrada: su arco, dos farolas y un banco
+	local door = c + Vector3.new(half + 3.5, 0, (entrance - 0.5) * CELL - half)
+	gateArch(door, Vector3.xAxis, "LABERINTO", 6.4)
+	for _, s in { -1, 1 } do
+		lamp(door + Vector3.new(4, 0, s * 9), s > 0)
+	end
+	bench(door + Vector3.new(6, 0, 14), Vector3.new(-1, 0, -0.4))
+	zoneSpots.laberinto = CFrame.lookAt(door + Vector3.new(10, 3.5, 0), door + Vector3.new(0, 3.5, 0))
+end
+
+-- Estanque de los patos: agua de verdad (terreno) con una fila de piedras para cruzarlo saltando, patos que nadan en
+-- círculos (Orbit) por la otra mitad, nenúfares, juncos, su cartel, un banco y una farola.
+local function duckPond(c: Vector3)
+	local R = 20
+	local pr = Random.new(77)
+	terrain:FillCylinder(CFrame.new(c.X, -6, c.Z), 8, R + 5, M.Ground) -- la orilla
+	terrain:FillCylinder(CFrame.new(c.X, -6, c.Z), 12, R, M.Air)
+	terrain:FillCylinder(CFrame.new(c.X, -3, c.Z), 6, R, M.Water)
+	terrain:FillCylinder(CFrame.new(c.X, -9, c.Z), 6, R, M.Mud)
+	for k = 0, 6 do
+		local stone = c + Vector3.new(-14 + k * 14 / 3, -1.6, -9 - math.sin(k / 6 * math.pi) * 2.5)
+		cyl(stone, 3.2, 2, ROCK, M.Slate)
+	end
+	local DUCKS = { Color3.fromHex("#FFF7E8"), Color3.fromHex("#F2D35B"), Color3.fromHex("#FFF7E8"), Color3.fromHex("#C9A06B"), Color3.fromHex("#FFF7E8") }
+	for k, color in DUCKS do
+		local center = c + Vector3.new(0, -0.9, 6)
+		local function bit(size: Vector3, offset: CFrame, tint: Color3, round: boolean)
+			local p = part({ Name = "Pato", Size = size, Position = center, Color = tint, CanCollide = false, CanQuery = false, CastShadow = false })
+			if round then
+				local mesh = Instance.new("SpecialMesh")
+				mesh.MeshType = Enum.MeshType.Sphere
+				mesh.Parent = p
+			end
+			p:SetAttribute("Center", center)
+			p:SetAttribute("Radius", 2 + k * 1.4)
+			p:SetAttribute("Speed", (if k % 2 == 0 then -1 else 1) * (0.1 + k * 0.025))
+			p:SetAttribute("Phase", k * 1.3)
+			p:SetAttribute("Bob", 0.06)
+			p:SetAttribute("Offset", offset)
+			p:AddTag("Orbit")
+		end
+		bit(Vector3.new(1.4, 1, 2), CFrame.new(0, 0.2, 0), color, true)
+		bit(Vector3.new(0.9, 0.9, 0.9), CFrame.new(0, 0.95, -0.8), color, true)
+		bit(Vector3.new(0.35, 0.18, 0.55), CFrame.new(0, 0.88, -1.4), Color3.fromHex("#F08A2C"), false)
+	end
+	for _ = 1, 8 do
+		local a, r = pr:NextNumber(0, 2 * math.pi), pr:NextNumber(4, 17)
+		local at = c + Vector3.new(math.cos(a) * r, -1.02, math.sin(a) * r)
+		if math.abs(at.Z - c.Z + 9) > 4 then -- no sobre las piedras
+			cyl(at, pr:NextNumber(1.8, 2.6), 0.06, Color3.fromHex("#4F9A3A"), M.Grass, { CanCollide = false })
+			if pr:NextNumber() < 0.4 then
+				sphere(at + Vector3.new(0, 0.25, 0), 0.6, Color3.fromHex("#FFB3CF"), M.SmoothPlastic, { CanCollide = false })
+			end
+		end
+	end
+	for k = 1, 7 do -- juncos en la orilla (menos donde se llega, al oeste)
+		local a = k / 7 * 2 * math.pi + 0.45
+		local base = c + Vector3.new(math.cos(a) * (R + 1), 0, math.sin(a) * (R + 1))
+		if math.cos(a) > -0.8 then
+			for _ = 1, 4 do
+				local p = base + Vector3.new(pr:NextNumber(-1.2, 1.2), -0.5, pr:NextNumber(-1.2, 1.2))
+				local h = pr:NextNumber(3, 5)
+				local tip = p + Vector3.new(pr:NextNumber(-0.3, 0.3), h, pr:NextNumber(-0.3, 0.3))
+				bar(p, tip, 0.18, 0.18, Color3.fromHex("#6E8B3D"), M.Grass, { CanCollide = false })
+				cyl(tip - Vector3.new(0, 0.9, 0), 0.4, 0.9, Color3.fromHex("#6B4423"), M.Fabric, { CanCollide = false })
+			end
+		end
+	end
+	local f = CFrame.lookAt(c + Vector3.new(-R - 8, 0, -12), c + Vector3.new(-R - 40, 0, -12))
+	for _, x in { -4.25, 4.25 } do -- a los lados del cartel: delante taparían las letras
+		piece(f, Vector3.new(0.5, 5.6, 0.5), CFrame.new(x, 2.8, 0), WOOD_DARK, M.Wood)
+	end
+	local board = piece(f, Vector3.new(8, 2.4, 0.35), CFrame.new(0, 4.6, 0), CREAM, M.WoodPlanks)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		sign(board, face, "ESTANQUE DE LOS PATOS", Color3.fromHex("#2E7FA3"), CREAM)
+	end
+	bench(c + Vector3.new(0, 0, R + 8), -Vector3.zAxis)
+	lamp(c + Vector3.new(-R - 7, 0, 10), true)
+	ambience(c + Vector3.new(0, 2, 0), 9120572579, 0.35, 60)
+	zoneSpots.estanque = CFrame.lookAt(c + Vector3.new(-R - 14, 3.5, 0), c + Vector3.new(0, 3.5, 0))
+end
+
+-- Kiosco de música en el jardín (el de la plaza mexicana, con la entrada al sur), con bancos alrededor, parterres
+-- y farolas.
+local function bandstand(c: Vector3)
+	dirtCircle(c, 16)
+	kiosco(c - Vector3.new(0, FLOOR, 0))
+	for _, deg in { 0, 45, 135, 180, 225, 270, 315 } do
+		local a = math.rad(deg)
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		bench(c + dir * 23, -dir)
+	end
+	for _, deg in { 22, 158, 247, 293 } do
+		local a = math.rad(deg)
+		flowerBed(c + Vector3.new(math.cos(a), 0, math.sin(a)) * 25, 5)
+	end
+	for _, s in { -1, 1 } do
+		lamp(c + Vector3.new(s * 8, 0, 22), true)
+	end
+	zoneSpots.kiosco = CFrame.lookAt(c + Vector3.new(0, 3.5, 32), c + Vector3.new(0, 3.5, 0))
 end
 
 -- ── Navidad en la plaza ──
@@ -2734,8 +3653,8 @@ local function christmas()
 		end
 		snowman(Vector3.new(s * 44, FLOOR, 4), Vector3.new(-s * 0.6, 0, 0.8))
 	end
-	-- pequeños a los lados de las salidas de los caminos (al norte no: allí están el cartel, el bombo y el trono)
-	for _, xz in { { 80, -10 }, { 80, 10 }, { -80, -10 }, { -80, 10 }, { -10, 80 }, { 10, 80 } } do
+	-- pequeños a los lados de las salidas de los paseos (al norte no: allí están el cartel y el bombo)
+	for _, xz in { { 80, -14 }, { 80, 14 }, { -80, -14 }, { -80, 14 }, { -14, 80 }, { 14, 80 } } do
 		fir(Vector3.new(xz[1], 0, xz[2]), 14, xr)
 	end
 	for _, deg in PLAZA_LAMPS do
@@ -2768,8 +3687,11 @@ local function plazaZones()
 	-- sitios sin árboles del bosque (ver el final): {centro, radio}
 	local avoid = {
 		{ Vector3.zero, 100 }, { PARK, 100 }, { PEAK, 205 }, { CAVE, 196 }, { CAVE + Vector3.new(16, 0, 200), 22 },
-		{ LAKE, 165 }, { SALON, 44 }, { FIELD, 82 }, { CABLE_BASE, 28 },
+		{ LAKE, 165 }, { SALON, 44 }, { FIELD, 82 }, { CABLE_BASE, 28 }, { PICNIC, 50 }, { MAZE, 46 }, { POND, 32 }, { BAND, 32 },
 	}
+	for _, deg in { 45, 135, 225, 315 } do -- los rincones de la plaza
+		table.insert(avoid, { Vector3.new(math.cos(math.rad(deg)), 0, math.sin(math.rad(deg))) * BAY_AT, BAY_R + 4 })
+	end
 	for k = 1, 3 do
 		table.insert(avoid, { CABLE_BASE + UPHILL * (k * 30), 22 }) -- bajo el cable, que aquí va bajo
 	end
@@ -2781,24 +3703,33 @@ local function plazaZones()
 		table.insert(avoid, { at, 6 })
 	end
 
-	-- caminos de tierra desde la plaza, con postes indicadores en los cruces
-	trail(Vector3.new(0, 0, -73), Vector3.new(0, 0, -282), 8)
-	trail(Vector3.new(73, 0, 0), Vector3.new(SALON.X - 26, 0, 0), 8)
+	-- paseos de piedra desde la plaza, con postes indicadores en los cruces
+	local X, Z = Vector3.xAxis, Vector3.zAxis
+	trail(Vector3.new(0, 0, -73), Vector3.new(0, 0, PARK.Z + 34), 12)
+	trail(Vector3.new(73, 0, 0), Vector3.new(SALON.X - 26, 0, 0), 12)
 	local stepsEnd = CABLE_BASE - UPHILL * 20
-	trail(Vector3.new(CABLE_BASE.X, 0, 0), Vector3.new(CABLE_BASE.X, 0, stepsEnd.Z), 8)
-	trail(Vector3.new(stepsEnd.X, 0, stepsEnd.Z), Vector3.new(CABLE_BASE.X, 0, stepsEnd.Z), 8)
-	trail(Vector3.new(0, 0, 73), Vector3.new(0, 0, FIELD.Z - 36), 8)
-	trail(Vector3.new(-73, 0, 0), Vector3.new(CAVE.X, 0, 0), 8)
-	trail(Vector3.new(CAVE.X, 0, 0), Vector3.new(CAVE.X, 0, CAVE.Z + 192), 8)
-	trail(Vector3.new(CAVE.X, 0, 0), Vector3.new(CAVE.X, 0, LAKE.Z - LAKE_R - 20), 8)
-	post(Vector3.new(7, 0, -100), { { "NORIA Y PARQUE", -Vector3.zAxis } })
-	post(Vector3.new(90, 0, 7), { { "SALÓN DORADO", Vector3.xAxis }, { "TELEFÉRICO", Vector3.xAxis } })
-	post(Vector3.new(CABLE_BASE.X + 8, 0, 8), { { "TELEFÉRICO", -Vector3.zAxis }, { "SALÓN DORADO", Vector3.xAxis }, { "PLAZA", -Vector3.xAxis } })
-	post(Vector3.new(7, 0, 92), { { "CAMPO DE FÚTBOL", Vector3.zAxis } })
-	post(Vector3.new(-90, 0, -7), { { "LAGO", -Vector3.xAxis }, { "CUEVA", -Vector3.xAxis } })
-	post(Vector3.new(CAVE.X + 8, 0, 8), { { "CUEVA", -Vector3.zAxis }, { "LAGO", Vector3.zAxis }, { "PLAZA", Vector3.xAxis } })
+	trail(Vector3.new(CABLE_BASE.X, 0, 0), Vector3.new(CABLE_BASE.X, 0, stepsEnd.Z), 12)
+	trail(Vector3.new(stepsEnd.X, 0, stepsEnd.Z), Vector3.new(CABLE_BASE.X, 0, stepsEnd.Z), 12)
+	trail(Vector3.new(CABLE_BASE.X, 0, POND.Z), Vector3.new(POND.X - 20, 0, POND.Z), 12)
+	trail(Vector3.new(0, 0, 73), Vector3.new(0, 0, FIELD.Z - 38), 12)
+	trail(Vector3.new(0, 0, MAZE.Z), Vector3.new(MAZE.X + 28, 0, MAZE.Z), 12)
+	trail(Vector3.new(0, 0, PICNIC.Z), Vector3.new(PICNIC.X - 34, 0, PICNIC.Z), 12)
+	trail(Vector3.new(-73, 0, 0), Vector3.new(CAVE.X, 0, 0), 12)
+	trail(Vector3.new(BAND.X, 0, 0), Vector3.new(BAND.X, 0, BAND.Z + 18), 12)
+	trail(Vector3.new(CAVE.X, 0, 0), Vector3.new(CAVE.X, 0, CAVE.Z + 192), 12)
+	trail(Vector3.new(CAVE.X, 0, 0), Vector3.new(CAVE.X, 0, LAKE.Z - LAKE_R - 20), 12)
+	post(Vector3.new(11, 0, -100), { { "NORIA Y PARQUE", -Z } })
+	post(Vector3.new(90, 0, 11), { { "SALÓN DORADO", X }, { "TELEFÉRICO", X }, { "ESTANQUE", X } })
+	post(Vector3.new(CABLE_BASE.X + 11, 0, 11), { { "TELEFÉRICO", -Z }, { "ESTANQUE", -Z }, { "SALÓN DORADO", X }, { "PLAZA", -X } })
+	post(Vector3.new(CABLE_BASE.X + 11, 0, POND.Z + 11), { { "ESTANQUE", X }, { "TELEFÉRICO", -Z } })
+	post(Vector3.new(11, 0, 92), { { "CAMPO DE FÚTBOL", Z }, { "LABERINTO", Z }, { "PICNIC", Z } })
+	post(Vector3.new(-11, 0, MAZE.Z - 11), { { "LABERINTO", -X }, { "CAMPO DE FÚTBOL", Z } })
+	post(Vector3.new(11, 0, PICNIC.Z - 11), { { "PICNIC", X }, { "CAMPO DE FÚTBOL", Z } })
+	post(Vector3.new(-90, 0, -11), { { "KIOSCO", -X }, { "LAGO", -X }, { "CUEVA", -X } })
+	post(Vector3.new(BAND.X + 11, 0, -11), { { "KIOSCO", -Z }, { "LAGO", -X }, { "PLAZA", X } })
+	post(Vector3.new(CAVE.X + 11, 0, 11), { { "CUEVA", -Z }, { "LAGO", Z }, { "PLAZA", X } })
 
-	throne(Vector3.new(-16, 0, -78), Vector3.zAxis)
+	plazaExtras()
 	goldenBall(Vector3.new(-30, 0, -93)) -- detrás del cartel
 	-- más sitios para las bolas doradas, por el bosque entre las zonas (cada semana tocan otros)
 	for _, xz in { { 60, -140 }, { -60, -160 }, { -200, -120 }, { -200, 140 }, { -120, 260 }, { 150, 170 },
@@ -2811,6 +3742,16 @@ local function plazaZones()
 	lake()
 	salon(SALON, -Vector3.xAxis)
 	field(FIELD)
+	picnicArea(PICNIC)
+	maze(MAZE)
+	duckPond(POND)
+	bandstand(BAND)
+	-- a dónde lleva la ventana LOBBIES (los de la cima y las zonas nuevas, en su sitio)
+	zoneSpots.parque = CFrame.lookAt(PARK + Vector3.new(0, 3.5, 44), PARK + Vector3.new(0, 3.5, 0))
+	zoneSpots.salon = CFrame.lookAt(SALON + Vector3.new(-40, 3.5, 0), SALON + Vector3.new(0, 3.5, 0))
+	zoneSpots.teleferico = CFrame.lookAt(CABLE_BASE - UPHILL * 26 + Vector3.new(0, 3.5, 0), CABLE_BASE + Vector3.new(0, 3.5, 0))
+	zoneSpots.cueva = CFrame.lookAt(Vector3.new(CAVE.X, 3.5, CAVE.Z + 200), Vector3.new(CAVE.X, 3.5, CAVE.Z))
+	zoneSpots.lago = CFrame.lookAt(Vector3.new(LAKE.X + 8, 3.5, LAKE.Z - LAKE_R - 12), LAKE + Vector3.new(0, 3.5, 0))
 
 	-- colinas en el borde (ninguna sobre la playa del lago) y un bosque entre las zonas (solo en hierba: ni
 	-- caminos, ni arena, ni roca)
@@ -2844,9 +3785,11 @@ local function build()
 	workspace:SetAttribute("Navidad", XMAS) -- la nieve de cada cliente (Ambient)
 	for i = 2, #Bingo.LOBBIES do
 		local info = Bingo.LOBBIES[i]
-		local make, at = MAPS[info.key], MAP_AT[info.key]
-		assert(make and at, "falta el mapa del lobby " .. info.key)
-		make(info, at)
+		if info.open then -- el mapa de un lobby cerrado no se construye (nadie puede ir)
+			local make, at = MAPS[info.key], MAP_AT[info.key]
+			assert(make and at, "falta el mapa del lobby " .. info.key)
+			make(info, at)
+		end
 	end
 	-- medido: al arrancar el servidor, los rayos no ven el terreno hasta que pasa un paso de física
 	local started = os.clock()
@@ -2863,6 +3806,11 @@ build()
 
 function World.spawnFor(key: string): CFrame
 	return spawns[key] or CFrame.new(0, 10, 0)
+end
+
+-- El sitio de la plaza `key` (Bingo.ZONES) al que se viaja desde la ventana LOBBIES; nil si no existe.
+function World.zoneSpot(key: string): CFrame?
+	return if key == "plaza" then spawns.principal else zoneSpots[key]
 end
 
 -- Lleva al jugador a `spot`. Si está sentado, primero lo levanta: movido con la soldadura del asiento, se

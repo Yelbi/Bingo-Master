@@ -10,7 +10,15 @@ Catalog.STAGE_COINS = { 25, 50, 100 } -- por ganar la etapa 1, 2 y 3
 Catalog.STAGE_XP = { 20, 35, 60 }
 Catalog.PLAY_COINS = 10 -- por jugar una partida hasta el final
 Catalog.PLAY_XP = 15
-Catalog.LEVEL_COINS = 50 -- premio por subir de nivel
+-- Subir de nivel: monedas (levelCoins) y LEVEL_GEMS cada vez; cada LEVEL_EVERY niveles hasta LEVEL_TOP, un objeto de
+-- nivel (ITEMS con level); después, LEVEL_EXTRA_GEMS más cada LEVEL_EVERY niveles. Ver Catalog.levelReward.
+Catalog.LEVEL_EVERY = 4
+Catalog.LEVEL_TOP = 48
+Catalog.LEVEL_GEMS = 3
+Catalog.LEVEL_EXTRA_GEMS = 25
+function Catalog.levelCoins(level: number): number
+	return 25 * level
+end
 Catalog.VIP_BONUS = 0.25 -- +25 % de monedas con el pase VIP
 Catalog.BOOST_SECONDS = 30 * 60 -- «Monedas x2» dura 30 minutos de juego
 Catalog.GOLDEN_COINS = 25 -- por cada bola dorada escondida en la plaza (una vez cada una)
@@ -41,56 +49,116 @@ Catalog.MISSIONS = {
 	{ id = "americano", text = "Juega una partida de Americano", event = "play:americano", goal = 1, gems = 4 },
 }
 
--- Tienda. Precio en coins o gems; vip = viene con el pase VIP; robux = clave de PRODUCTS; free = de inicio;
--- event = se gana jugando en un evento ("xmas": XMAS_GAMES partidas en Navidad), no se compra; new = sale con NUEVO.
--- Marcadores (el sello de las casillas): stamp = su imagen (assets/dibujos.py), color = el de la tienda y el del
--- número encima; la galaxia gira despacio.
--- Cartones: panel = fondo del cartón, cell = casillas, ink = números, fx = efecto especial (Looks.dressCard).
-Catalog.ITEMS = {
-	{ id = "dauber_classic", kind = "dauber", name = "Clásico", color = "#FF2E88", stamp = 94717108647552, free = true },
-	{ id = "dauber_lime", kind = "dauber", name = "Lima", color = "#B6FF3B", stamp = 103528319751510, coins = 300 },
-	{ id = "dauber_sky", kind = "dauber", name = "Cielo", color = "#2FB8FF", stamp = 134394689418766, coins = 300 },
-	{ id = "dauber_mint", kind = "dauber", name = "Menta", color = "#3DDCB0", stamp = 76247688136609, coins = 300, new = true },
-	{ id = "dauber_lilac", kind = "dauber", name = "Lavanda", color = "#B18CFF", stamp = 95133033268088, coins = 300, new = true },
-	{ id = "dauber_sun", kind = "dauber", name = "Sol", color = "#FF8A3D", stamp = 124137512170592, coins = 400 },
-	{ id = "dauber_cherry", kind = "dauber", name = "Cereza", color = "#E8384F", stamp = 134648001607265, coins = 400, new = true },
-	{ id = "dauber_star", kind = "dauber", name = "Estrella", color = "#FFC53D", stamp = 113610126583624, coins = 900 },
-	{ id = "dauber_flower", kind = "dauber", name = "Flor", color = "#FF7EC4", stamp = 79473118271384, coins = 1000, new = true },
-	{ id = "dauber_clover", kind = "dauber", name = "Trébol", color = "#3CC46A", stamp = 96122773571319, coins = 1200, new = true },
-	{ id = "dauber_moon", kind = "dauber", name = "Luna", color = "#FFD84A", stamp = 116767237945562, coins = 1500, new = true },
-	{ id = "dauber_bolt", kind = "dauber", name = "Rayo", color = "#FFC93A", stamp = 121529038608596, gems = 20, new = true },
-	{ id = "dauber_heart", kind = "dauber", name = "Corazón", color = "#FF4F7B", stamp = 84290857744175, gems = 25 },
-	{ id = "dauber_bubble", kind = "dauber", name = "Burbuja", color = "#9DE7FF", stamp = 95106989940474, gems = 30, new = true },
-	{ id = "dauber_paw", kind = "dauber", name = "Huella", color = "#C98B5E", stamp = 71355791166856, gems = 35, new = true },
-	{ id = "dauber_diamond", kind = "dauber", name = "Diamante", color = "#5FE3FF", stamp = 124686489987563, gems = 50 },
-	{ id = "dauber_rainbow", kind = "dauber", name = "Arcoíris", color = "#FFE07A", stamp = 113482725605023, gems = 60, new = true },
-	{ id = "dauber_xmas", kind = "dauber", name = "Copo de Navidad", color = "#7FD8FF", stamp = 139479961452385, event = "xmas", new = true },
-	{ id = "dauber_crown", kind = "dauber", name = "Corona", color = "#FFC53D", stamp = 129316907332961, vip = true },
-	{ id = "dauber_galaxy", kind = "dauber", name = "Galaxia", color = "#9B6BFF", stamp = 79034800733401, spin = true, robux = "dauber_galaxy" },
+-- Rangos de la tienda, de lo más sencillo a lo más exclusivo: cada objeto lleva rarity = una de estas claves.
+-- Normal: el diseño básico. Raro: mejor diseño. Épico: mejor diseño y efectos (destellos, brillos, partículas) sin
+-- moverse. Mítico: efectos y animación. Legendario: lo mejor de las dos cosas. (Lo comprueban Looks y PetLooks.)
+Catalog.RARITIES = {
+	{ key = "normal", name = "NORMAL", color = "#A9B4CC", hint = "El diseño básico" },
+	{ key = "raro", name = "RARO", color = "#4FA8FF", hint = "Mejor diseño" },
+	{ key = "epico", name = "ÉPICO", color = "#A66BFF", hint = "Con efectos especiales" },
+	{ key = "mitico", name = "MÍTICO", color = "#FF6FA8", hint = "Con efectos y animación" },
+	{ key = "legendario", name = "LEGENDARIO", color = "#FFC53D", hint = "Lo mejor de todo" },
+}
+Catalog.rarity = {}
+for i, r in Catalog.RARITIES do
+	r.index = i
+	Catalog.rarity[r.key] = r
+end
 
-	{ id = "card_night", kind = "card", name = "Noche", free = true, panel = "#1A2560", cell = "#FFFFFF", ink = "#0B1026" },
-	{ id = "card_ocean", kind = "card", name = "Océano", coins = 500, panel = "#0D3B5E", cell = "#E8F8FF", ink = "#06263D" },
-	{ id = "card_sunset", kind = "card", name = "Atardecer", coins = 500, panel = "#5C1E3A", cell = "#FFF1E6", ink = "#3D0F1F" },
-	{ id = "card_lavender", kind = "card", name = "Lavanda", coins = 600, panel = "#3A2A6E", cell = "#F4EEFF", ink = "#24124F", new = true },
-	{ id = "card_coral", kind = "card", name = "Coral", coins = 600, panel = "#7A2E2E", cell = "#FFF1EB", ink = "#4A1616", new = true },
-	{ id = "card_mint", kind = "card", name = "Menta", coins = 700, panel = "#0F4A44", cell = "#EAFFF9", ink = "#07302B", new = true },
-	{ id = "card_forest", kind = "card", name = "Bosque", coins = 800, panel = "#173F2B", cell = "#EEFFF2", ink = "#0E2A1B" },
-	{ id = "card_sky", kind = "card", name = "Cielo", coins = 900, panel = "#1E5A9C", cell = "#EEF7FF", ink = "#0B2A4D", new = true },
-	{ id = "card_cocoa", kind = "card", name = "Cacao", coins = 900, panel = "#4A2C18", cell = "#FFF4E6", ink = "#2B180B", new = true },
-	{ id = "card_candy", kind = "card", name = "Caramelo", gems = 30, panel = "#5B2A6E", cell = "#FFE8F6", ink = "#3A1046" },
-	{ id = "card_midnight", kind = "card", name = "Medianoche", gems = 40, panel = "#0B0F2B", cell = "#E9ECFF", ink = "#0B0F2B", new = true },
-	{ id = "card_ruby", kind = "card", name = "Rubí", gems = 60, panel = "#5A0F24", cell = "#FFE9EF", ink = "#3A0716", new = true },
-	{ id = "card_emerald", kind = "card", name = "Esmeralda", gems = 60, panel = "#0D4A2E", cell = "#E6FFF0", ink = "#052A18", new = true },
-	{ id = "card_gold", kind = "card", name = "Oro", gems = 80, panel = "#4A3608", cell = "#FFF6D6", ink = "#2B1F00" },
-	{ id = "card_xmas", kind = "card", name = "Navidad", event = "xmas", panel = "#8E1B2A", cell = "#FFF8F0", ink = "#3A0A10", fx = "xmas", new = true },
-	{ id = "card_vip", kind = "card", name = "Neón VIP", vip = true, panel = "#140B3A", cell = "#F3EDFF", ink = "#1B0B45" },
-	{ id = "card_diamond", kind = "card", name = "Diamante", robux = "card_diamond", panel = "#0A3442", cell = "#E6FDFF", ink = "#03222D", fx = "diamond" },
+-- Tienda. Precio en coins o gems; vip = viene con el pase VIP; robux = clave de PRODUCTS; free = de inicio;
+-- event = se gana jugando en un evento ("xmas": XMAS_GAMES partidas en Navidad), no se compra; new = sale con NUEVO;
+-- level = se gana al llegar a ese nivel (Catalog.levelReward), no se compra.
+-- rarity = su rango (Catalog.RARITIES); desc = la frase de la vista previa.
+-- Marcadores (el sello de las casillas): stamp = su imagen (assets/dibujos.py), color = el de la tienda y el del
+-- número encima; anim = su animación (Looks.stamp); la Supernova lleva además rays, la corona de rayos que gira.
+-- Cartones: panel = fondo del cartón, cell = casillas, ink = números, corner = dibujo de la esquina, gem = color de
+-- la gema, fx = efecto (Looks.dressCard).
+-- Mascotas: 3D, flotan a tu lado y las ven todos (PetLooks); color = el de su tarjeta. Solo de adorno: no dan nada.
+Catalog.KIND_NAME = { dauber = "Marcador", card = "Cartón", pet = "Mascota" }
+Catalog.ITEMS = {
+	{ id = "dauber_classic", kind = "dauber", rarity = "normal", name = "Clásico", color = "#FF2E88", stamp = 94717108647552, free = true, desc = "Un punto de tinta rosa, el de siempre." },
+	{ id = "dauber_lime", kind = "dauber", rarity = "normal", name = "Lima", color = "#B6FF3B", stamp = 103528319751510, coins = 150, desc = "Un punto de tinta verde lima." },
+	{ id = "dauber_sky", kind = "dauber", rarity = "normal", name = "Cielo", color = "#2FB8FF", stamp = 134394689418766, coins = 150, desc = "Un punto de tinta azul cielo." },
+	{ id = "dauber_sun", kind = "dauber", rarity = "normal", name = "Sol", color = "#FF8A3D", stamp = 124137512170592, coins = 200, desc = "Un punto de tinta naranja." },
+	{ id = "dauber_mint", kind = "dauber", rarity = "normal", name = "Menta", color = "#3DDCB0", stamp = 76247688136609, coins = 200, desc = "Un punto de tinta verde menta." },
+	{ id = "dauber_lilac", kind = "dauber", rarity = "normal", name = "Lavanda", color = "#B18CFF", stamp = 95133033268088, coins = 250, desc = "Un punto de tinta lavanda." },
+	{ id = "dauber_cherry", kind = "dauber", rarity = "normal", name = "Cereza", color = "#E8384F", stamp = 134648001607265, coins = 250, desc = "Un punto de tinta rojo cereza." },
+	{ id = "dauber_star", kind = "dauber", rarity = "raro", name = "Estrella", color = "#FFC53D", stamp = 113610126583624, coins = 700, desc = "Una estrella dorada." },
+	{ id = "dauber_heart", kind = "dauber", rarity = "raro", name = "Corazón", color = "#FF4F7B", stamp = 84290857744175, coins = 800, desc = "Un corazón rojo." },
+	{ id = "dauber_flower", kind = "dauber", rarity = "raro", name = "Flor", color = "#FF7EC4", stamp = 79473118271384, coins = 900, desc = "Una flor de cinco pétalos." },
+	{ id = "dauber_clover", kind = "dauber", rarity = "raro", name = "Trébol", color = "#3CC46A", stamp = 96122773571319, coins = 1000, desc = "Un trébol de cuatro hojas, de la suerte." },
+	{ id = "dauber_moon", kind = "dauber", rarity = "raro", name = "Luna", color = "#FFD84A", stamp = 116767237945562, coins = 1200, desc = "Una luna llena con sus cráteres." },
+	{ id = "dauber_bolt", kind = "dauber", rarity = "raro", name = "Rayo", color = "#FFC93A", stamp = 121529038608596, coins = 1400, desc = "Un rayo amarillo." },
+	{ id = "dauber_paw", kind = "dauber", rarity = "raro", name = "Huella", color = "#C98B5E", stamp = 71355791166856, coins = 1500, desc = "La huella de un gatito." },
+	{ id = "dauber_bubble", kind = "dauber", rarity = "epico", name = "Burbuja", color = "#9DE7FF", stamp = 95106989940474, anim = "bubble", coins = 3000, desc = "Una pompa de jabón con reflejos de arcoíris que brillan." },
+	{ id = "dauber_diamond", kind = "dauber", rarity = "epico", name = "Diamante", color = "#5FE3FF", stamp = 124686489987563, anim = "glint", coins = 4500, desc = "Un diamante que suelta destellos." },
+	{ id = "dauber_rainbow", kind = "dauber", rarity = "epico", name = "Arcoíris", color = "#FFE07A", stamp = 113482725605023, anim = "shine", coins = 6000, desc = "Un arcoíris con un brillo que lo cruza." },
+	{ id = "dauber_xmas", kind = "dauber", rarity = "epico", name = "Copo de Navidad", color = "#7FD8FF", stamp = 139479961452385, anim = "frost", event = "xmas", desc = "Un copo de nieve con destellos helados. Se gana jugando en Navidad." },
+	{ id = "dauber_aurora", kind = "dauber", rarity = "mitico", name = "Aurora", color = "#3D7BD9", stamp = 100226397502839, anim = "aurora", gems = 80, new = true, desc = "Cintas de aurora boreal que se mecen entre estrellas que titilan." },
+	{ id = "dauber_phoenix", kind = "dauber", rarity = "mitico", name = "Fénix", color = "#FF8A2A", stamp = 101794563091033, anim = "flame", gems = 110, new = true, desc = "Una pluma de fuego que late como una llama y suelta chispas." },
+	{ id = "dauber_crystal", kind = "dauber", rarity = "mitico", name = "Cristal Estelar", color = "#FF9AD8", stamp = 88467418554538, anim = "crystal", gems = 150, new = true, desc = "Una estrella de cristal que gira despacio, con destellos en las puntas." },
+	{ id = "dauber_crown", kind = "dauber", rarity = "legendario", name = "Corona", color = "#FFC53D", stamp = 129316907332961, anim = "crown", vip = true, desc = "Una corona dorada que se mece, con destellos en sus puntas y un brillo que la cruza. Viene con el VIP." },
+	{ id = "dauber_galaxy", kind = "dauber", rarity = "legendario", name = "Galaxia", color = "#9B6BFF", stamp = 79034800733401, anim = "galaxy", robux = "dauber_galaxy", desc = "Una galaxia que gira despacio, con estrellas que titilan a su alrededor." },
+	{ id = "dauber_supernova", kind = "dauber", rarity = "legendario", name = "Supernova", color = "#FFC53D", stamp = 72904557383001, rays = 104495411972378, anim = "supernova", robux = "dauber_supernova", new = true, desc = "Un sol dorado que late, con una corona de rayos que gira y chispas que le dan vueltas." },
+	-- de nivel (se ganan subiendo de nivel; las imágenes de Task 4)
+	{ id = "dauber_medal", kind = "dauber", rarity = "raro", name = "Medalla", color = "#FFB020", stamp = 111191888828353, level = 4, new = true, desc = "Una medalla de oro con su cinta azul." },
+	{ id = "dauber_trophy", kind = "dauber", rarity = "epico", name = "Trofeo", color = "#FFC53D", stamp = 86763190947602, anim = "trophy", level = 16, new = true, desc = "Una copa de campeón con un brillo que la cruza y destellos." },
+	{ id = "dauber_comet", kind = "dauber", rarity = "mitico", name = "Cometa", color = "#7FD8FF", stamp = 76885092094500, anim = "comet", level = 28, new = true, desc = "Un cometa que va y viene dejando una cola de chispas." },
+	{ id = "dauber_master", kind = "dauber", rarity = "legendario", name = "Bola Maestra", color = "#FFC53D", stamp = 109264356699676, anim = "master", level = 40, new = true, desc = "Una bola de bingo de oro con laurel que se mece, una corona de estrellas que le da vueltas y un brillo que la cruza." },
+
+	{ id = "card_night", kind = "card", rarity = "normal", name = "Noche", free = true, panel = "#1A2560", cell = "#FFFFFF", ink = "#0B1026", desc = "Azul noche, el de siempre." },
+	{ id = "card_ocean", kind = "card", rarity = "normal", name = "Océano", coins = 250, panel = "#0D3B5E", cell = "#E8F8FF", ink = "#06263D", desc = "Azul océano." },
+	{ id = "card_sunset", kind = "card", rarity = "normal", name = "Atardecer", coins = 250, panel = "#5C1E3A", cell = "#FFF1E6", ink = "#3D0F1F", desc = "Granate de atardecer." },
+	{ id = "card_lavender", kind = "card", rarity = "normal", name = "Lavanda", coins = 300, panel = "#3A2A6E", cell = "#F4EEFF", ink = "#24124F", desc = "Violeta lavanda." },
+	{ id = "card_coral", kind = "card", rarity = "normal", name = "Coral", coins = 300, panel = "#7A2E2E", cell = "#FFF1EB", ink = "#4A1616", desc = "Rojo coral." },
+	{ id = "card_mint", kind = "card", rarity = "raro", name = "Menta", coins = 700, panel = "#0F4A44", cell = "#EAFFF9", ink = "#07302B", corner = 137980231507587, desc = "Verde menta, con una hoja en la esquina." },
+	{ id = "card_forest", kind = "card", rarity = "raro", name = "Bosque", coins = 800, panel = "#173F2B", cell = "#EEFFF2", ink = "#0E2A1B", corner = 104083155129351, desc = "Verde bosque, con un pino en la esquina." },
+	{ id = "card_sky", kind = "card", rarity = "raro", name = "Cielo", coins = 900, panel = "#1E5A9C", cell = "#EEF7FF", ink = "#0B2A4D", corner = 113439735437729, desc = "Azul cielo, con una nube en la esquina." },
+	{ id = "card_cocoa", kind = "card", rarity = "raro", name = "Cacao", coins = 1000, panel = "#4A2C18", cell = "#FFF4E6", ink = "#2B180B", corner = 126335343849723, desc = "Marrón cacao, con un pastel en la esquina." },
+	{ id = "card_candy", kind = "card", rarity = "raro", name = "Caramelo", coins = 1200, panel = "#5B2A6E", cell = "#FFE8F6", ink = "#3A1046", corner = 136268604002437, desc = "Violeta caramelo, con un helado en la esquina." },
+	{ id = "card_midnight", kind = "card", rarity = "raro", name = "Medianoche", coins = 1400, panel = "#0B0F2B", cell = "#E9ECFF", ink = "#0B0F2B", corner = 138674434293281, fx = "stars", desc = "Cielo de medianoche, con la luna y estrellas." },
+	{ id = "card_ruby", kind = "card", rarity = "epico", name = "Rubí", coins = 3000, panel = "#5A0F24", cell = "#FFE9EF", ink = "#3A0716", fx = "gem", gem = "#FF3D5E", desc = "Una gema roja en la esquina y un brillo que lo cruza despacio." },
+	{ id = "card_emerald", kind = "card", rarity = "epico", name = "Esmeralda", coins = 3000, panel = "#0D4A2E", cell = "#E6FFF0", ink = "#052A18", fx = "gem", gem = "#2BD67B", desc = "Una gema verde en la esquina y un brillo que lo cruza despacio." },
+	{ id = "card_gold", kind = "card", rarity = "epico", name = "Oro", coins = 5000, panel = "#4A3608", cell = "#FFF6D6", ink = "#2B1F00", fx = "gold", desc = "Un brillo que lo cruza y destellos dorados que titilan." },
+	{ id = "card_xmas", kind = "card", rarity = "epico", name = "Navidad", event = "xmas", panel = "#8E1B2A", cell = "#FFF8F0", ink = "#3A0A10", corner = 104083155129351, fx = "xmas", desc = "Borde dorado, un pino y nieve que cae despacio. Se gana jugando en Navidad." },
+	{ id = "card_aurora", kind = "card", rarity = "mitico", name = "Aurora Boreal", gems = 90, panel = "#0B1640", cell = "#EEF4FF", ink = "#0B1640", fx = "aurora", new = true, desc = "Luces de aurora que ondulan despacio y estrellas que titilan." },
+	{ id = "card_sakura", kind = "card", rarity = "mitico", name = "Jardín de Cerezos", gems = 110, panel = "#A9466F", cell = "#FFF6F0", ink = "#5A1F3A", corner = 92156311676613, fx = "sakura", new = true, desc = "Rosa de cerezo, con flores en la esquina que se mecen y pétalos que caen." },
+	{ id = "card_sea", kind = "card", rarity = "mitico", name = "Fondo del Mar", gems = 130, panel = "#06325A", cell = "#E8F7FF", ink = "#05213B", corner = 71121971996295, fx = "sea", new = true, desc = "Azul del fondo del mar, con rayos de luz, burbujas que suben y un pez." },
+	{ id = "card_vip", kind = "card", rarity = "legendario", name = "Neón VIP", vip = true, panel = "#140B3A", cell = "#F3EDFF", ink = "#1B0B45", fx = "vip", desc = "Un borde de colores que gira despacio y destellos. Viene con el VIP." },
+	{ id = "card_diamond", kind = "card", rarity = "legendario", name = "Diamante", robux = "card_diamond", panel = "#0A3442", cell = "#E6FDFF", ink = "#03222D", fx = "diamond", desc = "Cristal azul con un borde helado que gira, un brillo que lo cruza, una gema y destellos." },
+	{ id = "card_royal", kind = "card", rarity = "legendario", name = "Corona Real", robux = "card_royal", panel = "#6E1230", cell = "#FFF4E0", ink = "#3A0716", corner = 137777851381501, fx = "royal", new = true, desc = "Granate y oro: un borde dorado que gira, la corona y polvo de oro que flota." },
+	-- de nivel
+	{ id = "card_fair", kind = "card", rarity = "raro", name = "Feria", panel = "#1F6E73", cell = "#FFF6E8", ink = "#123E41", corner = 137887387775218, level = 8, new = true, desc = "Verde azulado de feria, con la noria en la esquina." },
+	{ id = "card_party", kind = "card", rarity = "epico", name = "Fiesta", panel = "#5E2AA0", cell = "#FFF0FB", ink = "#3A1260", corner = 126567273954336, fx = "party", level = 20, new = true, desc = "Morado de fiesta, con serpentinas en la esquina, destellos de colores y un brillo que lo cruza." },
+	{ id = "card_fireworks", kind = "card", rarity = "mitico", name = "Fuegos Artificiales", panel = "#141A4A", cell = "#EEF1FF", ink = "#141A4A", fx = "fireworks", level = 32, new = true, desc = "Cielo de noche con luces que lo barren y cohetes que suben y estallan en colores suaves." },
+	{ id = "card_cosmos", kind = "card", rarity = "legendario", name = "Cosmos", panel = "#1B0F3D", cell = "#F1ECFF", ink = "#1B0F3D", corner = 120278373325323, fx = "cosmos", level = 44, new = true, desc = "Una galaxia que gira detrás de las casillas, un planeta en la esquina, estrellas fugaces y un borde de colores que gira." },
+
+	{ id = "pet_chick", kind = "pet", rarity = "normal", name = "Pollito", color = "#FFD84A", coins = 300, new = true, desc = "Un pollito amarillo que flota a tu lado." },
+	{ id = "pet_mouse", kind = "pet", rarity = "normal", name = "Ratoncito", color = "#B9BFD0", coins = 400, new = true, desc = "Un ratoncito gris de orejas rosas." },
+	{ id = "pet_fish", kind = "pet", rarity = "normal", name = "Pececito", color = "#FF8A3D", coins = 500, new = true, desc = "Un pececito naranja que nada en el aire." },
+	{ id = "pet_kitten", kind = "pet", rarity = "raro", name = "Gatito", color = "#FFB36B", coins = 900, new = true, desc = "Un gatito con su collar y su cascabel." },
+	{ id = "pet_puppy", kind = "pet", rarity = "raro", name = "Perrito", color = "#D9A06C", coins = 1200, new = true, desc = "Un perrito con la lengua fuera y su chapa." },
+	{ id = "pet_bunny", kind = "pet", rarity = "raro", name = "Conejito", color = "#F4F0FF", coins = 1500, new = true, desc = "Un conejito con su zanahoria." },
+	{ id = "pet_owl", kind = "pet", rarity = "epico", name = "Búho", color = "#A67C52", coins = 3000, new = true, desc = "Un búho de grandes ojos dorados, con destellos dorados a su alrededor." },
+	{ id = "pet_bee", kind = "pet", rarity = "epico", name = "Abeja", color = "#FFD23F", coins = 4500, new = true, desc = "Una abeja redondita que suelta polen que brilla." },
+	{ id = "pet_octopus", kind = "pet", rarity = "epico", name = "Pulpo", color = "#C77DFF", coins = 6000, new = true, desc = "Un pulpo morado con destellos que suben despacio a su alrededor." },
+	{ id = "pet_dragon", kind = "pet", rarity = "mitico", name = "Dragón", color = "#3CC48A", gems = 80, new = true, desc = "Un dragón que aletea, mueve la cola y echa humo." },
+	{ id = "pet_unicorn", kind = "pet", rarity = "mitico", name = "Unicornio", color = "#FFB8E6", gems = 110, new = true, desc = "Un unicornio con alas: aletea, mueve la cola y deja destellos de colores." },
+	{ id = "pet_phoenix", kind = "pet", rarity = "mitico", name = "Fénix", color = "#FF8A2A", gems = 150, new = true, desc = "Un fénix de fuego: aletea, ondea la cola y suelta chispas." },
+	{ id = "pet_ball", kind = "pet", rarity = "legendario", name = "Bolita Real", color = "#FF2E88", vip = true, new = true, desc = "Una bolita rosa con corona, destellos dorados y tres bolitas de colores que le dan vueltas dejando estela. Viene con el VIP." },
+	{ id = "pet_whale", kind = "pet", rarity = "legendario", name = "Ballena Celeste", color = "#7FD0FF", robux = "pet_whale", new = true, desc = "Una ballena celeste que nada en el aire, echa un chorro de estrellas y deja una estela." },
+	{ id = "pet_lion", kind = "pet", rarity = "legendario", name = "León Dorado", color = "#FFC53D", robux = "pet_lion", new = true, desc = "Un león dorado con corona, una capa roja que ondea, destellos y una estela dorada." },
+	-- de nivel
+	{ id = "pet_panda", kind = "pet", rarity = "raro", name = "Panda", color = "#E9EEF5", level = 12, new = true, desc = "Un osito panda con su brote de bambú." },
+	{ id = "pet_penguin", kind = "pet", rarity = "epico", name = "Pingüino", color = "#6FB7FF", level = 24, new = true, desc = "Un pingüino con bufanda roja y copos que brillan a su alrededor." },
+	{ id = "pet_fox", kind = "pet", rarity = "mitico", name = "Zorro Estelar", color = "#5A6CFF", level = 36, new = true, desc = "Un zorro azul noche que mueve su cola de estrellas y deja polvo de estrellas." },
+	{ id = "pet_griffin", kind = "pet", rarity = "legendario", name = "Grifo Dorado", color = "#FFC53D", level = 48, new = true, desc = "Un grifo de oro que aletea y deja una estela de destellos." },
 }
 
 -- Robux. id = el número que da Roblox al crear el pase o el producto; 0 = todavía no está creado
 -- (en Studio se simula la compra para poder probarlo; en el juego publicado sale «Muy pronto»).
 Catalog.PASSES = {
-	vip = { id = 2117070334, name = "VIP", robux = 99, text = "+25 % de monedas, una misión diaria más, etiqueta VIP, marcador Corona, cartón Neón VIP, y las mesas VIP y el trono de la plaza." },
+	vip = { id = 2117070334, name = "VIP", robux = 99, text = "+25 % de monedas, una misión diaria más, etiqueta VIP, marcador Corona, cartón Neón VIP, mascota Bolita Real, y las mesas VIP y el trono de la plaza." },
 }
 -- Servidor privado (lo vende Roblox; se activó por Open Cloud, privateServerPriceRobux). Si cambia allí el
 -- precio, cámbialo aquí: solo se usa para el texto del botón.
@@ -100,15 +168,96 @@ Catalog.PRODUCTS = {
 	wild3 = { id = 3742215387, name = "3 comodines", robux = 10, text = "Un comodín marca cualquier número de tu cartón (uno por partida)." },
 	dauber_galaxy = { id = 3742215392, name = "Marcador Galaxia", robux = 25, item = "dauber_galaxy" },
 	card_diamond = { id = 3742215394, name = "Cartón Diamante", robux = 35, item = "card_diamond" },
+	dauber_supernova = { id = 3743631221, name = "Marcador Supernova", robux = 25, item = "dauber_supernova" },
+	card_royal = { id = 3743631333, name = "Cartón Corona Real", robux = 35, item = "card_royal" },
+	pet_whale = { id = 3743631344, name = "Mascota Ballena Celeste", robux = 49, item = "pet_whale" },
+	pet_lion = { id = 3743631352, name = "Mascota León Dorado", robux = 49, item = "pet_lion" },
 }
 
 Catalog.itemById = {}
+Catalog.itemByLevel = {}
 for _, item in Catalog.ITEMS do
 	Catalog.itemById[item.id] = item
+	if item.level then
+		Catalog.itemByLevel[item.level] = item
+	end
+end
+
+-- Lo que da subir al nivel `level`: monedas, gemas y, cada LEVEL_EVERY niveles, su objeto (después de LEVEL_TOP, gemas
+-- extra). Lo usan el servidor (Economy) y el aviso y la ventana NIVELES del cliente.
+function Catalog.levelReward(level: number): { coins: number, gems: number, item: any? }
+	local extra = if level > Catalog.LEVEL_TOP and level % Catalog.LEVEL_EVERY == 0 then Catalog.LEVEL_EXTRA_GEMS else 0
+	return { coins = Catalog.levelCoins(level), gems = Catalog.LEVEL_GEMS + extra, item = Catalog.itemByLevel[level] }
 end
 Catalog.missionById = {}
 for _, m in Catalog.MISSIONS do
 	Catalog.missionById[m.id] = m
+end
+
+-- Comprobación al cargar: cada objeto con su rango; al menos 3 de cada rango en cada sección (sin contar los de
+-- evento ni los de nivel); normal, raro y épico con monedas, mítico con gemas, legendario con Robux o VIP; y precios que no se
+-- cruzan entre rangos (el normal más caro cuesta menos que el raro más barato, y así).
+do
+	local count, low, high = {}, {}, {}
+	for _, item in Catalog.ITEMS do
+		local r = Catalog.rarity[item.rarity or ""]
+		assert(r, "Catálogo: " .. item.id .. " no tiene rango")
+		local key = item.kind .. ":" .. item.rarity
+		local product = item.robux and Catalog.PRODUCTS[item.robux]
+		if item.level then
+			-- de nivel: lo comprueba el bloque de los premios de nivel
+		elseif r.index <= 3 then
+			assert(item.coins or item.event or (item.free and r.index == 1), "Catálogo: " .. item.id .. " se compra con monedas")
+		elseif r.index == 4 then
+			assert(item.gems, "Catálogo: " .. item.id .. " se compra con gemas")
+		else
+			assert(item.vip or (product and product.item == item.id), "Catálogo: " .. item.id .. " es de Robux o del VIP")
+		end
+		if not item.event and not item.level then
+			count[key] = (count[key] or 0) + 1
+			local price = item.coins or item.gems
+			if price then
+				low[key], high[key] = math.min(low[key] or math.huge, price), math.max(high[key] or 0, price)
+			end
+		end
+	end
+	for _, kind in { "dauber", "card", "pet" } do
+		for i, r in Catalog.RARITIES do
+			local key = kind .. ":" .. r.key
+			assert((count[key] or 0) >= 3, "Catálogo: faltan objetos " .. r.key .. " en " .. kind)
+			if i <= 2 then
+				local after = kind .. ":" .. Catalog.RARITIES[i + 1].key
+				assert((high[key] or 0) < (low[after] or math.huge), "Catálogo: precios cruzados entre " .. key .. " y " .. after)
+			end
+		end
+	end
+	for key, product in Catalog.PRODUCTS do
+		assert(not product.item or Catalog.itemById[product.item], "Catálogo: el producto " .. key .. " da un objeto que no existe")
+	end
+end
+
+-- Premios de nivel: un objeto exclusivo (no se vende) cada LEVEL_EVERY niveles del 4 al LEVEL_TOP, que va marcador →
+-- cartón → mascota y sube de rango cada tres (4–12 raros, 16–24 épicos, 28–36 míticos, 40–48 legendarios).
+do
+	local KINDS = { "dauber", "card", "pet" }
+	local n = 0
+	for level = Catalog.LEVEL_EVERY, Catalog.LEVEL_TOP, Catalog.LEVEL_EVERY do
+		n += 1
+		local item = Catalog.itemByLevel[level]
+		assert(item, "Catálogo: falta el objeto del nivel " .. level)
+		assert(item.kind == KINDS[(n - 1) % 3 + 1], "Catálogo: el objeto del nivel " .. level .. " no es " .. KINDS[(n - 1) % 3 + 1])
+		assert(Catalog.rarity[item.rarity].index == 2 + (level - 4) // 12, "Catálogo: el objeto del nivel " .. level .. " no tiene el rango que toca")
+		assert(not (item.coins or item.gems or item.robux or item.vip or item.event), "Catálogo: " .. item.id .. " es de nivel y no se vende")
+	end
+	local count = 0
+	for _ in Catalog.itemByLevel do
+		count += 1
+	end
+	assert(count == n, "Catálogo: hay objetos de nivel fuera del camino")
+	local r2, r8, r52 = Catalog.levelReward(2), Catalog.levelReward(8), Catalog.levelReward(52)
+	assert(r2.coins == 50 and r2.gems == 3 and r2.item == nil, "Catálogo: premio del nivel 2")
+	assert(r8.item ~= nil and r8.item.id == "card_fair", "Catálogo: premio del nivel 8")
+	assert(r52.gems == 28 and r52.item == nil, "Catálogo: premio del nivel 52")
 end
 
 -- Insignias de Roblox. id = el número que da Roblox al crearla; 0 = todavía no está creada (no se da).

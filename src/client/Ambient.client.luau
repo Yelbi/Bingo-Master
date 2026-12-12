@@ -10,6 +10,9 @@
 --   Orbit     gaviotas y carpas que dan vueltas (Center, Radius, Speed, Phase y, si los hay, Bob, Bank, Wiggle, Offset)
 --   Fountain  los chorros de la fuente de la plaza: suben y bajan por turnos, con gotas y espuma
 --   LogoSign  el cartel de la plaza: lleva el logo animado del juego
+--   Confetti  de donde sale el confeti cuando la plaza celebra (al enseñar a quien cantó en el lobby principal)
+--   Ambience  el sonido de cada zona (atributos Sound, Volume y Radius)
+-- Y los fuegos artificiales cuando la fuente de los deseos llega a su meta (atributo Fuegos de workspace).
 -- En Navidad (atributo Navidad de workspace, lo pone World) nieva por la plaza y sus zonas, menos bajo techo.
 -- Además, cada mapa tiene su luz (más dorada en la feria, más clara en el paseo...): cambia al cambiar de lobby,
 -- con la cortina del viaje delante.
@@ -17,6 +20,7 @@
 -- Lo que queda lejos de la cámara (otro mapa) no se mueve.
 
 local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -25,12 +29,22 @@ local RunService = game:GetService("RunService")
 
 local Logo = require(ReplicatedFirst:WaitForChild("Logo"))
 local Rides = require(ReplicatedStorage.Shared.Rides)
+local Ui = require(script.Parent.Ui)
+local Audio = require(script.Parent.Audio)
 
 local player = Players.LocalPlayer
 local state = ReplicatedStorage:WaitForChild("LobbyState")
 local camera = workspace.CurrentCamera
 local NEAR = 1100 -- más lejos que esto, otro mapa: no se anima (las zonas de la plaza caben todas)
 local TAU = 2 * math.pi
+
+-- MENOS EFECTOS (ajustes): sin confeti ni animaciones grandes
+local function calm(): boolean
+	local p = Ui.profile()
+	return p ~= nil and p.settings ~= nil and p.settings.calm == true
+end
+-- La plaza celebra hasta `party` (os.clock): la fuente sube; con `sparkle`, además, confeti y ola dorada.
+local party, sparkle, lift = 0, false, 1
 
 local function track(tag: string, add: (Instance) -> (), remove: (Instance) -> ())
 	CollectionService:GetInstanceAddedSignal(tag):Connect(add)
@@ -322,25 +336,28 @@ RunService.Heartbeat:Connect(function(dt)
 			m:PivotTo(s.base * CFrame.fromAxisAngle(s.axis, if s.server then Rides.turn(s.speed, now) else s.speed * t))
 		end
 	end
+	lift += ((if os.clock() < party then 1.7 else 1) - lift) * math.min(1, dt * 1.5)
 	for _, f in fountains do
 		if near(f.holder.Position) then
 			for _, jet in f.jets do
-				shapeJet(jet, jetHeight(jet.index, t))
+				shapeJet(jet, jetHeight(jet.index, t) * lift)
 			end
 		end
 	end
 end)
 
--- Ola lenta de luz cálida en las bombillas: suave, para que no moleste.
-local WARM, SOFT = Color3.fromHex("#FFF1C9"), Color3.fromHex("#FFC46B")
+-- Ola lenta de luz cálida en las bombillas: suave, para que no moleste. Cuando la plaza celebra, dorada y algo
+-- más rápida.
+local WARM, SOFT, PARTY = Color3.fromHex("#FFF1C9"), Color3.fromHex("#FFC46B"), Color3.fromHex("#FFB43A")
 task.spawn(function()
 	local step = 0
 	while true do
 		step += 1
+		local hot = sparkle and os.clock() < party
 		for p, i in bulbs do
-			p.Color = if (i + step) % 4 == 0 then SOFT else WARM
+			p.Color = if hot then (if (i + step) % 2 == 0 then PARTY else WARM) elseif (i + step) % 4 == 0 then SOFT else WARM
 		end
-		task.wait(0.7)
+		task.wait(if hot then 0.3 else 0.7)
 	end
 end)
 
@@ -389,7 +406,7 @@ task.spawn(function()
 	while true do
 		local at = camera.CFrame.Position
 		local on = workspace:GetAttribute("Navidad") == true and Vector2.new(at.X, at.Z).Magnitude < NEAR
-		local under = on and roofed(camera.Focus.Position)
+		local under = on and (camera.FieldOfView < 30 or roofed(camera.Focus.Position)) -- o mirando por un catalejo
 		if under and not covered then
 			flakes:Clear()
 		end
@@ -468,4 +485,132 @@ task.spawn(function()
 	end
 	player:GetAttributeChangedSignal("Lobby"):Connect(refresh)
 	refresh()
+end)
+
+-- ── La plaza celebra ──
+-- Cuando se enseña a quien cantó en el lobby principal (atributo Showcase): la fuente sube y, sin MENOS EFECTOS,
+-- sale confeti de la corona del logo y de las farolas (etiqueta Confetti) y las bombillas hacen la ola dorada.
+local CONFETTI = { "#FFC53D", "#FF7EA8", "#5EC8F2", "#9BD86B", "#B79BFF" }
+local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
+local confetti: { [BasePart]: { ParticleEmitter } } = {}
+track("Confetti", function(p)
+	if not p:IsA("BasePart") then
+		return
+	end
+	local list = {}
+	for _, hex in CONFETTI do
+		local e = Instance.new("ParticleEmitter")
+		e.Texture = SPARK -- estrellitas de colores (sin textura no se ve nada)
+		e.Color = ColorSequence.new(Color3.fromHex(hex))
+		e.Size = NumberSequence.new(0.9)
+		e.Squash = NumberSequence.new({ -- se aplasta y se estira: parece que gira en el aire
+			NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.25, 0.9), NumberSequenceKeypoint.new(0.5, -0.6),
+			NumberSequenceKeypoint.new(0.75, 0.9), NumberSequenceKeypoint.new(1, 0),
+		})
+		e.Rotation, e.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-180, 180)
+		e.Speed = NumberRange.new(16, 26)
+		e.SpreadAngle = Vector2.new(40, 40)
+		e.EmissionDirection = Enum.NormalId.Top
+		e.Acceleration = Vector3.new(0, -9, 0)
+		e.Drag = 1.4
+		e.Lifetime = NumberRange.new(4, 6)
+		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.85, 0), NumberSequenceKeypoint.new(1, 1) })
+		e.LightInfluence = 0.8
+		e.Rate = 0
+		e.Parent = p
+		table.insert(list, e)
+	end
+	confetti[p] = list
+end, function(p)
+	confetti[p :: BasePart] = nil
+end)
+task.spawn(function()
+	local folder = state:WaitForChild("principal")
+	folder:GetAttributeChangedSignal("Showcase"):Connect(function()
+		if folder:GetAttribute("Showcase") == nil or camera.CFrame.Position.Magnitude > NEAR then
+			return
+		end
+		party, sparkle = os.clock() + 8, not calm()
+		if sparkle then
+			for _, list in confetti do
+				for _, e in list do
+					e:Emit(16)
+				end
+			end
+		end
+	end)
+end)
+
+-- ── Fuegos artificiales ──
+-- Cuando la fuente de los deseos llega a su meta (atributo Fuegos de workspace, la hora del servidor): cohetes que
+-- suben desde el borde de la plaza y estallan en colores suaves. Con MENOS EFECTOS, no (el aviso sí llega).
+local BURSTS = { "#FFC53D", "#FF7EA8", "#5EC8F2", "#9BD86B", "#B79BFF", "#FFE6A8" }
+local function rocket(from: Vector3, to: Vector3, color: Color3)
+	local p = Instance.new("Part")
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Transparency, p.Size, p.Position = 1, Vector3.one, from
+	local trail = Instance.new("ParticleEmitter") -- la estela al subir
+	trail.Texture, trail.Color = SPARK, ColorSequence.new(Color3.fromHex("#FFE6A8"))
+	trail.Size, trail.Lifetime, trail.Speed = NumberSequence.new(0.6, 0), NumberRange.new(0.3, 0.5), NumberRange.new(0)
+	trail.LightEmission, trail.Rate = 0.3, 60
+	trail.Parent = p
+	local burst = Instance.new("ParticleEmitter")
+	burst.Texture, burst.Color = SPARK, ColorSequence.new(color)
+	burst.Size, burst.Lifetime, burst.Speed = NumberSequence.new(2.2, 0), NumberRange.new(1.4, 2.2), NumberRange.new(24, 34)
+	burst.SpreadAngle, burst.Drag, burst.Acceleration = Vector2.new(180, 180), 2.2, Vector3.new(0, -6, 0)
+	burst.LightEmission, burst.Rate = 0.35, 0
+	burst.Parent = p
+	p.Parent = workspace
+	Ui.tween(p, { Position = to }, 1.2)
+	task.delay(1.2, function()
+		trail.Enabled = false
+		burst:Emit(100)
+		Audio.play("pop")
+		Debris:AddItem(p, 3)
+	end)
+end
+workspace:GetAttributeChangedSignal("Fuegos"):Connect(function()
+	local at = workspace:GetAttribute("Fuegos")
+	if typeof(at) ~= "number" or workspace:GetServerTimeNow() - at > 20 or calm() then
+		return
+	end
+	for k = 1, 7 do
+		local a = math.rad(k * 360 / 7 + 10)
+		local from = Vector3.new(math.cos(a) * 55, 2, math.sin(a) * 55)
+		rocket(from, from * 0.5 + Vector3.new(0, 70 + (k % 3) * 9, 0), Color3.fromHex(BURSTS[k % #BURSTS + 1]))
+		task.wait(0.45)
+	end
+end)
+
+-- ── Sonido de cada zona ──
+-- Cada pieza con la etiqueta Ambience suena en bucle (AudioPlayer → AudioEmitter) y se oye cada vez menos hasta su
+-- Radius; la escucha el oyente de la cámara. Su volumen va con el de los efectos de los ajustes.
+local ambiences: { [BasePart]: AudioPlayer } = {}
+local function ambienceVolume(p: BasePart): number
+	local profile = Ui.profile()
+	local sfx = profile and profile.settings and profile.settings.sfx or 0.75
+	return (p:GetAttribute("Volume") or 0.4) * sfx
+end
+track("Ambience", function(p)
+	if not p:IsA("BasePart") or ambiences[p] then
+		return
+	end
+	local audio = Instance.new("AudioPlayer")
+	audio.Asset = "rbxassetid://" .. tostring(p:GetAttribute("Sound"))
+	audio.Looping, audio.Volume = true, ambienceVolume(p)
+	local emitter = Instance.new("AudioEmitter")
+	local radius = p:GetAttribute("Radius") or 40
+	emitter:SetDistanceAttenuation({ [0] = 1, [radius * 0.5] = 0.55, [radius] = 0 })
+	local wire = Instance.new("Wire")
+	wire.SourceInstance, wire.TargetInstance = audio, emitter
+	audio.Parent, emitter.Parent, wire.Parent = p, p, emitter
+	audio:Play()
+	ambiences[p] = audio
+end, function(p)
+	ambiences[p :: BasePart] = nil
+end)
+Ui.onProfile(function()
+	for p, audio in ambiences do
+		audio.Volume = ambienceVolume(p)
+	end
 end)

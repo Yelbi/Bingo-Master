@@ -474,6 +474,15 @@ local ICONS = {
 		piece(h, 0.8, 0.36, 0.3, 0.09, c, 0.5)
 		piece(h, 0.8, 0.36, 0.09, 0.3, c, 0.5)
 	end,
+	lock = function(h, c, s) -- cerrado: un candado
+		outline(h, 0.5, 0.36, 0.44, 0.52, c, math.max(1.5, s * 0.09))
+		piece(h, 0.5, 0.7, 0.64, 0.46, c, 0.18, 0, 2)
+	end,
+	pin = function(h, c) -- ir a un sitio: chincheta de mapa
+		piece(h, 0.5, 0.38, 0.6, 0.6, c, 0.5)
+		piece(h, 0.5, 0.66, 0.3, 0.3, c, 0.1, 45)
+		piece(h, 0.5, 0.38, 0.24, 0.24, Ui.C.night, 0.5, 0, 2)
+	end,
 	grid = function(h, c) -- tablero de bolas: 3×3 bolitas
 		for r = 0, 2 do
 			for k = 0, 2 do

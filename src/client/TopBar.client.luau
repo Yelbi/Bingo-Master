@@ -1,4 +1,4 @@
--- Barra de arriba a la derecha (diseño 2d): monedas, gemas, nivel con su barra de XP,
+-- Barra de arriba a la derecha (diseño 2d): monedas, gemas, nivel con su barra de XP (tocarlo abre NIVELES),
 -- «Monedas x2» si está activo y VIP. También muestra los avisos que manda el servidor.
 
 local Players = game:GetService("Players")
@@ -32,8 +32,8 @@ local row = Ui.new("Frame", {
 	}),
 })
 
-local function pill(order: number): Frame
-	return Ui.new("Frame", {
+local function pill(order: number, class: string?): GuiObject
+	return Ui.new(class or "Frame", {
 		LayoutOrder = order, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40),
 		BackgroundColor3 = C.panel, BackgroundTransparency = 0.05, Parent = row,
 	}, {
@@ -68,7 +68,12 @@ local coins = amount(coinPill)
 local gemPill = pill(4)
 Ui.gem(26, { LayoutOrder = 1, Parent = gemPill })
 local gems = amount(gemPill)
-local levelPill = pill(5)
+local levelPill = pill(5, "TextButton") :: TextButton
+levelPill.Text, levelPill.AutoButtonColor = "", false
+levelPill.Activated:Connect(function()
+	Audio.play("click")
+	Ui.open("Levels")
+end)
 local level = Ui.label({ Text = "NV 1", TextSize = 20, TextColor3 = C.lime, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), LayoutOrder = 1, Parent = levelPill })
 local bar = Ui.new("Frame", { Size = UDim2.fromOffset(84, 8), BackgroundColor3 = C.panel, LayoutOrder = 2, Parent = levelPill }, { Ui.round() })
 local fill = Ui.new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.lime, Parent = bar }, { Ui.round() })
@@ -110,7 +115,20 @@ Ui.onProfile(function(p)
 	show(coins, coinPill, last and last.coins, p.coins)
 	show(gems, gemPill, last and last.gems, p.gems)
 	if last and p.level > last.level then
-		Ui.toast("¡Subiste al nivel " .. p.level .. "! +" .. Catalog.LEVEL_COINS .. " monedas", C.lime)
+		-- lo que pagó el servidor por cada nivel subido (Economy.reward → Catalog.levelReward), sumado
+		local won = { coins = 0, gems = 0 }
+		for l = last.level + 1, p.level do
+			local r = Catalog.levelReward(l)
+			won.coins += r.coins
+			won.gems += r.gems
+		end
+		Ui.toast("¡Nivel " .. p.level .. "! +" .. Ui.num(won.coins) .. " monedas · +" .. won.gems .. " gemas", C.lime)
+		for l = last.level + 1, p.level do
+			local item = Catalog.itemByLevel[l]
+			if item then
+				Ui.toast("¡Premio de nivel: " .. Catalog.KIND_NAME[item.kind] .. " " .. item.name .. "! Ya está en la tienda.", C.gold)
+			end
+		end
 		Audio.play("win")
 		Ui.pop(levelPill, 0, 1.3)
 	end

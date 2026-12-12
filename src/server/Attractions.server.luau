@@ -1,5 +1,7 @@
 -- Lo que se usa en la plaza (lo construye World.luau): subir a la noria, al teleférico y a la barca con el botón
--- de la parada (y bajar al llegar), los asientos VIP, las bolas doradas escondidas y los balones del campo.
+-- de la parada (y bajar al llegar), los asientos VIP y el trono, las bolas doradas escondidas, los balones y el
+-- marcador del campo, los viajes de la ventana LOBBIES, el regalo diario, la fuente de los deseos, el cartón
+-- gigante, el podio de la semana y la guerra de bolas de nieve.
 -- Las cabinas solo se mueven en los clientes, con la hora del servidor (Rides.luau): aquí se hacen las mismas
 -- cuentas para saber cuál está en la parada. Botones, carteles y rebotes de cada jugador: Attractions.client.luau.
 
@@ -194,9 +196,20 @@ task.spawn(function()
 	end
 end)
 
--- ── Balones del campo ──
--- Los empuja la física (quien esté cerca). Si se escapan o caen, vuelven a su sitio; si entran en una portería
--- (sensor con la etiqueta Goal), ¡gol! para los que están cerca, y al centro.
+-- A todos los que están a menos de `radius` de `at`.
+local function notifyNear(at: Vector3, radius: number, text: string)
+	for _, player in Players:GetPlayers() do
+		local _, root = body(player)
+		if root and (root.Position - at).Magnitude < radius then
+			notify(player, text)
+		end
+	end
+end
+
+-- ── Balones del campo y bolas de la piscina ──
+-- Los empuja la física (quien esté cerca). Si se escapan (más allá de su atributo Range) o caen, vuelven a su
+-- sitio; si un balón entra en una portería (sensor con la etiqueta Goal), gol para el equipo del atributo Team: el
+-- marcador lo cuenta (a 10 goles gana uno y vuelve a 0-0; tras 15 minutos sin goles, también) y el balón, al centro.
 local function reset(ball: BasePart)
 	pcall(ball.SetNetworkOwner, ball, nil) -- que no lo deshaga el cliente que lo estaba moviendo
 	ball.AssemblyLinearVelocity, ball.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
@@ -208,25 +221,54 @@ local function reset(ball: BasePart)
 	end)
 end
 
+local score, lastGoal = { AZUL = 0, ROJO = 0 }, os.clock()
+local function showScore()
+	for _, board in CollectionService:GetTagged("Scoreboard") do
+		local gui = board:FindFirstChild("Marcador")
+		if gui then
+			gui.Azul.Text, gui.Rojo.Text = tostring(score.AZUL), tostring(score.ROJO)
+		end
+	end
+end
+showScore()
+
 task.spawn(function()
 	local balls, goals = CollectionService:GetTagged("KickBall"), CollectionService:GetTagged("Goal")
 	local cooling: { [Instance]: number } = {}
+	local tidy = os.clock()
 	while true do
 		task.wait(0.15)
+		-- cada minuto y medio, las bolas de la piscina que se quedaron quietas lejos de su sitio vuelven solas
+		local sweep = os.clock() - tidy > 90
+		if sweep then
+			tidy = os.clock()
+		end
 		for _, ball in balls do
 			local home, p = ball:GetAttribute("Home"), ball.Position
-			if (p - home).Magnitude > 150 or p.Y < home.Y - 40 then
+			local range = ball:GetAttribute("Range") or 150
+			local away = (p - home).Magnitude
+			if away > range or p.Y < home.Y - 40 or (sweep and range < 150 and away > range / 2 and ball.AssemblyLinearVelocity.Magnitude < 1) then
 				reset(ball)
 			elseif os.clock() > (cooling[ball] or 0) then
 				for _, g in goals do
 					local o, half = g.CFrame:PointToObjectSpace(p), g.Size / 2
 					if math.abs(o.X) < half.X and math.abs(o.Y) < half.Y and math.abs(o.Z) < half.Z then
 						cooling[ball] = os.clock() + 4
-						for _, player in Players:GetPlayers() do
-							local _, root = body(player)
-							if root and (root.Position - p).Magnitude < 140 then
-								notify(player, "¡GOOOL!")
-							end
+						local team = if g:GetAttribute("Team") == "ROJO" then "ROJO" else "AZUL"
+						if os.clock() - lastGoal > 15 * 60 then
+							score.AZUL, score.ROJO = 0, 0
+						end
+						lastGoal = os.clock()
+						score[team] += 1
+						showScore()
+						if score[team] >= 10 then
+							notifyNear(p, 140, string.format("¡GOOOL! El equipo %s gana %d a %d", team, score[team], if team == "AZUL" then score.ROJO else score.AZUL))
+							task.delay(6, function()
+								score.AZUL, score.ROJO = 0, 0
+								showScore()
+							end)
+						else
+							notifyNear(p, 140, string.format("¡GOOOL del equipo %s! AZUL %d - %d ROJO", team, score.AZUL, score.ROJO))
 						end
 						task.delay(2, reset, ball)
 						break
@@ -237,6 +279,421 @@ task.spawn(function()
 	end
 end)
 
+-- ── Viajes por la plaza ──
+-- La ventana LOBBIES lleva a cada sitio de Bingo.ZONES (World.zoneSpot), solo desde el lobby principal.
+local lastTravel: { [Player]: number } = {}
+Remotes.Travel.OnServerInvoke = function(player, key)
+	if typeof(key) ~= "string" or player:GetAttribute("Lobby") ~= "principal" or os.clock() - (lastTravel[player] or 0) < 2 then
+		return false
+	end
+	local spot, humanoid = World.zoneSpot(key), body(player)
+	if not spot or not humanoid then
+		return false
+	end
+	lastTravel[player] = os.clock()
+	pcall(player.RequestStreamAroundAsync, player, spot.Position, 5) -- que el sitio llegue antes que el jugador
+	World.place(player, spot)
+	return true
+end
+
+-- ── Regalo diario ──
+-- La caja junto a donde se aparece da el mismo regalo que la ventana de premios diarios (Economy.claimDaily).
+for _, box in CollectionService:GetTagged("DailyGift") do
+	local prompt = box:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.Triggered:Connect(function(player)
+			local ok = Economy.claimDaily(player)
+			local data = Profiles.get(player)
+			if ok and data then
+				local gift = Catalog.DAILY[data.daily.streak]
+				local parts = {}
+				if gift.coins then
+					table.insert(parts, "+" .. gift.coins .. " monedas")
+				end
+				if gift.gems then
+					table.insert(parts, "+" .. gift.gems .. " gemas")
+				end
+				notify(player, string.format("¡Regalo del día %d de %d! %s", data.daily.streak, #Catalog.DAILY, table.concat(parts, " y ")))
+			else
+				notify(player, "Ya abriste el regalo de hoy: vuelve mañana")
+			end
+		end)
+	end
+end
+
+-- ── Fuente de los deseos ──
+-- Un deseo cuesta 5 monedas: la moneda vuela al estanque y suma a la cuenta de la plaza (la de este servidor). A los
+-- 25 deseos, fuegos artificiales para todos (atributo Fuegos del workspace, la hora: los dibuja cada cliente). Sin
+-- premios al azar: solo la fiesta.
+local WISH_COST, WISH_GOAL, MAX_COINS = 5, 25, 40
+local TweenService = game:GetService("TweenService")
+local lastWish: { [Player]: number } = {}
+workspace:SetAttribute("Deseos", 0)
+for _, board in CollectionService:GetTagged("Wish") do
+	local prompt = board:FindFirstChildOfClass("ProximityPrompt")
+	local placa = board:FindFirstChild("Placa")
+	local label = placa and placa:FindFirstChild("Cuenta")
+	if not (prompt and label and label:IsA("TextLabel")) then
+		continue
+	end
+	local function show()
+		label.Text = string.format("%d / %d deseos", workspace:GetAttribute("Deseos"), WISH_GOAL)
+	end
+	show()
+	local coins = Instance.new("Folder")
+	coins.Name = "Monedas"
+	coins.Parent = board.Parent
+	local pond, wr = board:GetAttribute("Pond"), Random.new()
+	prompt.Triggered:Connect(function(player)
+		local _, root = body(player)
+		if not root or os.clock() - (lastWish[player] or 0) < 1.5 then
+			return
+		end
+		lastWish[player] = os.clock()
+		local paid, balance = false, 0
+		Profiles.update(player, function(d)
+			if d.coins >= WISH_COST then
+				d.coins -= WISH_COST
+				paid, balance = true, d.coins
+			end
+		end)
+		if not paid then
+			notify(player, string.format("Pedir un deseo cuesta %d monedas", WISH_COST))
+			return
+		end
+		Analytics.economy(player, false, "Monedas", WISH_COST, balance, Enum.AnalyticsEconomyTransactionType.Gameplay, "Deseo")
+		-- la moneda: de la mano al fondo del estanque
+		local a, r = wr:NextNumber(0, 2 * math.pi), wr:NextNumber(6.5, 13)
+		local spot = pond + Vector3.new(math.cos(a) * r, 0.04, math.sin(a) * r)
+		local coin = Instance.new("Part")
+		coin.Name, coin.Shape, coin.Size = "Moneda", Enum.PartType.Cylinder, Vector3.new(0.08, 0.8, 0.8)
+		coin.Color, coin.Material, coin.Anchored, coin.CanCollide, coin.CanQuery = Color3.fromHex("#FFC53D"), Enum.Material.Metal, true, false, false
+		coin.CFrame = CFrame.new(root.Position + Vector3.new(0, 1.5, 0))
+		coin.Parent = coins
+		TweenService:Create(coin, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = CFrame.new(spot) * CFrame.Angles(0, a, math.rad(90)) }):Play()
+		local all = coins:GetChildren()
+		if #all > MAX_COINS then
+			all[1]:Destroy()
+		end
+		local n = workspace:GetAttribute("Deseos") + 1
+		if n >= WISH_GOAL then
+			workspace:SetAttribute("Deseos", 0)
+			workspace:SetAttribute("Fuegos", workspace:GetServerTimeNow())
+			for _, p in Players:GetPlayers() do
+				notify(p, string.format("¡La plaza ha pedido %d deseos! Fuegos artificiales para todos", WISH_GOAL))
+			end
+		else
+			workspace:SetAttribute("Deseos", n)
+			notify(player, string.format("Deseo pedido. La plaza lleva %d de %d: ¡a los %d, fuegos artificiales!", n, WISH_GOAL, WISH_GOAL))
+		end
+		show()
+	end)
+end
+
+-- ── Cartón gigante ──
+-- 5×5 casillas en el suelo (etiqueta CardTile, con Row y Col) con números de bingo por columna (B 1-15 … O 61-75)
+-- y el centro libre. Pisar una la marca; con una línea (fila, columna o diagonal) se celebra y sale otro cartón. Si
+-- nadie pisa en un minuto, se limpia solo.
+local TILE, MARKED, LINE = Color3.fromHex("#FFF6E6"), Color3.fromHex("#FFC53D"), Color3.fromHex("#FF7A9C")
+local tiles: { [number]: BasePart } = {}
+for _, t in CollectionService:GetTagged("CardTile") do
+	tiles[t:GetAttribute("Row") * 10 + t:GetAttribute("Col")] = t
+end
+local marked: { [number]: boolean } = {}
+local lastStep, celebrating, cardRng = os.clock(), false, Random.new()
+local function deal()
+	marked = { [33] = true }
+	for col = 1, 5 do
+		local pool = {}
+		for n = (col - 1) * 15 + 1, col * 15 do
+			table.insert(pool, n)
+		end
+		for row = 1, 5 do
+			local t = tiles[row * 10 + col]
+			local gui = t and t:FindFirstChildOfClass("SurfaceGui")
+			local label = gui and gui:FindFirstChild("Texto")
+			if t and label and label:IsA("TextLabel") then
+				local free = row == 3 and col == 3
+				label.Text = if free then "★" else tostring(table.remove(pool, cardRng:NextInteger(1, #pool)))
+				t.Color = if free then MARKED else TILE
+			end
+		end
+	end
+end
+-- Las doce líneas (cinco filas, cinco columnas y dos diagonales) y la primera completa, o nil.
+local LINES: { { number } } = { { 11, 22, 33, 44, 55 }, { 15, 24, 33, 42, 51 } }
+for i = 1, 5 do
+	local row, col = {}, {}
+	for j = 1, 5 do
+		table.insert(row, i * 10 + j)
+		table.insert(col, j * 10 + i)
+	end
+	table.insert(LINES, row)
+	table.insert(LINES, col)
+end
+local function fullLine(): { number }?
+	for _, l in LINES do
+		local done = true
+		for _, key in l do
+			done = done and marked[key] == true
+		end
+		if done then
+			return l
+		end
+	end
+	return nil
+end
+if next(tiles) then
+	deal()
+	for key, t in tiles do
+		t.Touched:Connect(function(hit)
+			if celebrating or marked[key] then
+				return
+			end
+			local model = hit:FindFirstAncestorOfClass("Model")
+			if not (model and Players:GetPlayerFromCharacter(model)) then
+				return
+			end
+			marked[key], lastStep = true, os.clock()
+			t.Color = MARKED
+			local l = fullLine()
+			if l then
+				celebrating = true
+				for _, k in l do
+					tiles[k].Color = LINE
+				end
+				notifyNear(t.Position, 70, "¡LÍNEA en el cartón gigante! Sale otro cartón")
+				task.delay(4, function()
+					deal()
+					celebrating = false
+				end)
+			end
+		end)
+	end
+	task.spawn(function()
+		while true do
+			task.wait(10)
+			local count = 0
+			for _ in marked do
+				count += 1
+			end
+			if not celebrating and count > 1 and os.clock() - lastStep > 60 then
+				deal()
+			end
+		end
+	end)
+end
+
+-- ── Trono legendario ──
+-- Quien se sienta (solo VIP: ver Asientos VIP) lleva una corona encima, y la plaza se entera (cada uno, como mucho
+-- una vez por minuto).
+local CROWN = "rbxassetid://137777851381501" -- la de Ui.CROWN
+local lastThrone: { [Player]: number } = {}
+for _, seat in CollectionService:GetTagged("VipSeat") do
+	if not (seat:IsA("Seat") and seat:GetAttribute("Throne")) then
+		continue
+	end
+	local crown: BillboardGui? = nil
+	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+		if crown then
+			crown:Destroy()
+			crown = nil
+		end
+		local humanoid = seat.Occupant
+		local character = humanoid and humanoid.Parent
+		local head = character and character:FindFirstChild("Head")
+		local player = character and Players:GetPlayerFromCharacter(character)
+		if not (head and player) then
+			return
+		end
+		local gui = Instance.new("BillboardGui")
+		gui.Name = "CoronaTrono"
+		gui.Size, gui.StudsOffset, gui.LightInfluence, gui.MaxDistance = UDim2.fromScale(2.6, 2.6), Vector3.new(0, 4.4, 0), 0, 150
+		local image = Instance.new("ImageLabel")
+		image.Size, image.BackgroundTransparency, image.Image, image.ScaleType = UDim2.fromScale(1, 1), 1, CROWN, Enum.ScaleType.Fit
+		image.Parent = gui
+		gui.Parent = head
+		crown = gui
+		if os.clock() - (lastThrone[player] or 0) > 60 then
+			lastThrone[player] = os.clock()
+			notifyNear(seat.Position, 130, player.DisplayName .. " se ha sentado en el trono legendario")
+		end
+	end)
+end
+
+-- ── Podio de la semana ──
+-- Los tres primeros del ranking (atributo Ranking de ReplicatedStorage) en sus pedestales: su avatar como estatua y
+-- la placa con su nombre y sus monedas de la semana. Sin nadie en un puesto, «¿Serás tú?».
+local HttpService = game:GetService("HttpService")
+local pedestals: { [number]: BasePart } = {}
+local plates: { [number]: BasePart } = {}
+for _, p in CollectionService:GetTagged("Podium") do
+	pedestals[p:GetAttribute("Place")] = p
+end
+for _, p in CollectionService:GetTagged("PodiumPlate") do
+	plates[p:GetAttribute("Place")] = p
+end
+type Statue = { id: number?, model: Model? }
+local statues: { [number]: Statue } = {}
+local function statue(place: number, id: number?)
+	local current = statues[place]
+	if current and current.id == id then
+		return
+	end
+	if current and current.model then
+		current.model:Destroy()
+	end
+	local slot: Statue = { id = id, model = nil }
+	statues[place] = slot
+	local top = pedestals[place]
+	if not id or id <= 0 or not top then
+		return
+	end
+	local ok, model = pcall(Players.CreateHumanoidModelFromUserIdAsync, Players, id)
+	if not ok or not model or statues[place] ~= slot then
+		if ok and model then
+			model:Destroy()
+		end
+		return
+	end
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored, d.CanCollide = true, false
+		elseif d:IsA("LuaSourceContainer") then
+			d:Destroy()
+		end
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	end
+	pcall(model.ScaleTo, model, 1.3)
+	local box, size = model:GetBoundingBox()
+	local lift = model:GetPivot().Position.Y - (box.Position.Y - size.Y / 2) -- de los pies a su pivote
+	local stand = top.Position + Vector3.new(0, top.Size.Y / 2 + lift, 0)
+	model:PivotTo(CFrame.lookAt(stand, stand + top.CFrame.LookVector * Vector3.new(1, 0, 1)))
+	model.Name = "Estatua" .. place
+	model.Parent = top.Parent
+	slot.model = model
+end
+local function showPodium()
+	local raw = ReplicatedStorage:GetAttribute("Ranking")
+	local ok, ranking = pcall(HttpService.JSONDecode, HttpService, raw or "")
+	local top = if ok and type(ranking) == "table" and type(ranking.top) == "table" then ranking.top else {}
+	for place = 1, 3 do
+		local entry = top[place]
+		local board = plates[place]
+		local gui = board and board:FindFirstChild("Placa")
+		if gui then
+			gui.Nombre.Text = if entry then tostring(entry.name) else "¿Serás tú?"
+			gui.Monedas.Text = if entry then string.format("%d monedas", entry.coins or 0) else ""
+		end
+		task.spawn(statue, place, entry and tonumber(entry.id))
+	end
+end
+ReplicatedStorage:GetAttributeChangedSignal("Ranking"):Connect(showPodium)
+showPodium()
+
+-- ── Guerra de bolas de nieve ──
+-- Los montones de nieve (etiqueta SnowPile) dan 8 bolas: una herramienta en la mano (al sentarse o soltarla, se
+-- va). Cada tiro lo pide el cliente con el punto al que apunta; el servidor lo comprueba (que lleve bolas, una cada
+-- 0,35 s, a menos de 150) y calcula la parábola con rayos, así nadie atraviesa paredes. Todos los clientes dibujan
+-- el tiro y a quien le da le sale escarcha (Attractions.client.luau).
+local SNOWBALLS, SNOW_SPEED, SNOW_RANGE = 8, 110, 150
+local function snowTool(player: Player): Tool?
+	local character = player.Character
+	local tool = character and character:FindFirstChild("BolasDeNieve")
+	return if tool and tool:IsA("Tool") then tool else nil
+end
+for _, pile in CollectionService:GetTagged("SnowPile") do
+	local prompt = pile:FindFirstChildOfClass("ProximityPrompt")
+	if not prompt then
+		continue
+	end
+	prompt.Triggered:Connect(function(player)
+		local humanoid = body(player)
+		local backpack = player:FindFirstChildOfClass("Backpack")
+		if not humanoid or humanoid.SeatPart or not backpack then
+			return
+		end
+		local found = snowTool(player) or backpack:FindFirstChild("BolasDeNieve")
+		local tool: Tool
+		if found and found:IsA("Tool") then
+			tool = found
+		else
+			tool = Instance.new("Tool")
+			tool.Name, tool.ToolTip, tool.CanBeDropped = "BolasDeNieve", "Bolas de nieve", false
+			local handle = Instance.new("Part")
+			handle.Name, handle.Shape, handle.Size = "Handle", Enum.PartType.Ball, Vector3.new(1, 1, 1)
+			handle.Color, handle.Material, handle.CanCollide, handle.Massless = Color3.fromHex("#F4F7FB"), Enum.Material.Snow, false, true
+			handle.Parent = tool
+			tool.Parent = backpack
+			local made = tool
+			local seated = humanoid.Seated:Connect(function(active)
+				if active then
+					made:Destroy()
+				end
+			end)
+			made.Destroying:Connect(function()
+				seated:Disconnect()
+			end)
+		end
+		tool:SetAttribute("Count", SNOWBALLS)
+		humanoid:EquipTool(tool)
+	end)
+end
+local lastThrow: { [Player]: number } = {}
+local snowParams = RaycastParams.new()
+snowParams.FilterType = Enum.RaycastFilterType.Exclude
+Remotes.Snowball.OnServerEvent:Connect(function(player, target)
+	local tool = snowTool(player)
+	if target == "drop" then
+		if tool then
+			tool:Destroy()
+		end
+		return
+	end
+	local handle = tool and tool:FindFirstChild("Handle")
+	local count = if tool then tool:GetAttribute("Count") or 0 else 0
+	if not (tool and handle and handle:IsA("BasePart")) or typeof(target) ~= "Vector3" or target ~= target or count <= 0 or os.clock() - (lastThrow[player] or 0) < 0.35 then
+		return
+	end
+	lastThrow[player] = os.clock()
+	tool:SetAttribute("Count", count - 1)
+	local origin = handle.Position
+	local offset = target - origin
+	if offset.Magnitude > SNOW_RANGE then
+		offset = offset.Unit * SNOW_RANGE
+	elseif offset.Magnitude < 1 then
+		offset = handle.CFrame.LookVector * 20
+	end
+	local t, g = math.clamp(offset.Magnitude / SNOW_SPEED, 0.12, 1.4), workspace.Gravity
+	local velocity = offset / t + Vector3.new(0, 0.5 * g * t, 0) -- llega a `target` justo a los t segundos
+	snowParams.FilterDescendantsInstances = { player.Character :: Instance }
+	local prev, now, step = origin, 0, 1 / 30
+	local hitAt, hitTime, victim = origin, 0, nil
+	while now < t + 1 do
+		local nextTime = now + step
+		local p = origin + velocity * nextTime - Vector3.new(0, 0.5 * g * nextTime * nextTime, 0)
+		local hit = workspace:Raycast(prev, p - prev, snowParams)
+		if hit then
+			hitAt, hitTime = hit.Position, now + step * (hit.Position - prev).Magnitude / (p - prev).Magnitude
+			local model = hit.Instance:FindFirstAncestorOfClass("Model")
+			victim = model and Players:GetPlayerFromCharacter(model)
+			break
+		end
+		prev, now, hitAt, hitTime = p, nextTime, p, nextTime
+	end
+	Remotes.Snowball:FireAllClients(player, origin, velocity, hitAt, hitTime, victim)
+	if count - 1 <= 0 then
+		task.delay(0.3, tool.Destroy, tool)
+	end
+end)
+
 Players.PlayerRemoving:Connect(function(player)
 	lastBoard[player] = nil
+	lastTravel[player] = nil
+	lastWish[player] = nil
+	lastThrone[player] = nil
+	lastThrow[player] = nil
 end)

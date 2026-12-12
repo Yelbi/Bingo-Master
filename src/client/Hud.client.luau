@@ -409,8 +409,9 @@ local O = if compact
 	then { pad = 12, gap = 6, title = 30, titleSize = 26, mode = 22, modeSize = 13, body = 54, bodySize = 15, summary = 20, row = 40, timer = 40 }
 	else { pad = 18, gap = 10, title = 40, titleSize = 34, mode = 28, modeSize = 16, body = 66, bodySize = 18, summary = 24, row = 48, timer = 48 }
 local RW = OW - 2 * O.pad
+-- abajo del todo: encima queda a la vista la plaza (la pantalla gigante y el logo)
 local overlay = Ui.new("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(CARDS_X + CARDS_W // 2, TOP + CARDS_H // 2), Size = UDim2.fromOffset(OW, 300),
+	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(CARDS_X + CARDS_W // 2, TOP + CARDS_H - 8), Size = UDim2.fromOffset(OW, 300),
 	BackgroundTransparency = 0.02, ZIndex = 5, Visible = false, Parent = main,
 })
 Ui.surface(overlay, C.gold, Color3.fromHex("#28378A"), Color3.fromHex("#0F1640"), 20)
@@ -714,20 +715,7 @@ end
 
 -- El sello cae sobre la casilla con una onda del color del marcador.
 local function stampIn(c)
-	local s = Ui.scaleOf(c.stamp)
-	s.Scale = 1.8
-	Ui.tween(s, { Scale = 1 }, 0.3, Enum.EasingStyle.Back)
-	if not dauber.spin then -- la galaxia ya gira sola (Looks)
-		c.stamp.Rotation = math.random(-25, 25)
-		Ui.tween(c.stamp, { Rotation = 0 }, 0.3, Enum.EasingStyle.Back)
-	end
-	local ring = Ui.new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.9, 0.9),
-		BackgroundTransparency = 1, ZIndex = 4, Parent = c.button,
-	}, { Ui.round(), Ui.new("UIStroke", { Color = Color3.fromHex(dauber.color), Thickness = 3 }) })
-	Ui.tween(ring, { Size = UDim2.fromScale(1.9, 1.9) }, 0.38)
-	Ui.tween(ring:FindFirstChildOfClass("UIStroke"), { Transparency = 1 }, 0.38)
-	task.delay(0.4, ring.Destroy, ring)
+	Looks.stampIn(c.stamp, c.button, dauber)
 end
 
 local function toggle(i: number, idx: number)
@@ -1188,6 +1176,8 @@ local function renderOverlay()
 	end
 	local lobbyMode = if lobbyInfo and lobbyInfo.mode then Bingo.MODES[lobbyInfo.mode] else nil
 	overlayBody.AutoLocalize = phase == "waiting" -- en resultados lleva nombres de jugadores
+	-- la explicación de cómo se juega, solo en las primeras partidas: luego el panel es más pequeño
+	overlayBody.Visible = phase == "results" or not (profile and profile.stats and profile.stats.games >= 3)
 	if phase == "waiting" then
 		overlayTitle.Text = "PRÓXIMA PARTIDA"
 		-- no hay automarcado: quien llega nuevo tiene que saber que marca él

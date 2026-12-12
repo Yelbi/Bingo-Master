@@ -1,5 +1,6 @@
 -- Pantallas gigantes del mundo (partes con el atributo Screen, ver World.luau): cada una muestra en directo
--- su lobby: la bola, las 3 etapas con sus ganadores y lo que falta para la siguiente partida.
+-- su lobby: la bola, las 3 etapas con sus ganadores y lo que falta para la siguiente partida; en el pie, además, a
+-- cuántos les falta 1 y quién acaba de cantar.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -48,21 +49,22 @@ local function face(part: BasePart, faceName: string, info)
 	v.number = Ui.label({ Text = "?", FontFace = F.number, TextSize = 110, TextColor3 = C.ink, Size = UDim2.fromScale(1, 1), Parent = ballFace })
 	v.picture = Ui.image("", 0.86, { Parent = ballFace })
 	v.ballName = Ui.label({ Text = "", TextSize = 38, Position = UDim2.fromOffset(20, 426), Size = UDim2.fromOffset(372, 50), Parent = sg })
-	v.mode = Ui.label({ Text = "", TextSize = 38, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(420, 104), Size = UDim2.fromOffset(584, 50), Parent = sg })
+	-- letra grande y textos cortos: se lee desde donde se aparece, a unos 60 studs
+	v.mode = Ui.label({ Text = "", TextSize = 44, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(420, 98), Size = UDim2.fromOffset(584, 56), Parent = sg })
 	v.rows = {}
 	for s = 1, 3 do
-		local row = Ui.new("Frame", { Position = UDim2.fromOffset(420, 164 + (s - 1) * 106), Size = UDim2.fromOffset(584, 94), BackgroundColor3 = C.panel, Parent = sg }, { Ui.corner(16) })
+		local row = Ui.new("Frame", { Position = UDim2.fromOffset(420, 162 + (s - 1) * 114), Size = UDim2.fromOffset(584, 104), BackgroundColor3 = C.panel, Parent = sg }, { Ui.corner(16) })
 		v.rows[s] = {
 			stroke = Ui.new("UIStroke", { Color = C.lime, Thickness = 4, Transparency = 1, Parent = row }),
-			title = Ui.label({ Text = "", TextSize = 32, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(22, 8), Size = UDim2.fromOffset(540, 42), Parent = row }),
+			title = Ui.label({ Text = "", TextSize = 40, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(20, 6), Size = UDim2.fromOffset(548, 50), Parent = row }),
 			status = Ui.label({
-				Text = "", FontFace = F.bodyBold, TextSize = 26, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-				Position = UDim2.fromOffset(22, 52), Size = UDim2.fromOffset(540, 34), Parent = row,
+				Text = "", FontFace = F.bodyBold, TextSize = 36, TextColor3 = C.dim, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(20, 56), Size = UDim2.fromOffset(548, 42), Parent = row,
 			}),
 		}
 	end
 	v.footer = Ui.label({
-		Text = "", TextSize = 34, TextColor3 = C.lime, BackgroundTransparency = 0, BackgroundColor3 = C.panelDark,
+		Text = "", TextSize = 40, TextColor3 = C.lime, BackgroundTransparency = 0, BackgroundColor3 = C.panelDark,
 		Position = UDim2.fromOffset(0, H - 72), Size = UDim2.fromOffset(W, 72), Parent = sg,
 	})
 	return sg, v
@@ -105,9 +107,9 @@ local function render(screen)
 		v.number.Text = if icon then "" elseif n then tostring(n) else "?"
 		local label = if n and mode then Ui.upper(Bingo.ballLabel(mode, n)) else ""
 		v.ballName.Text = if label == tostring(n) then "" else label
-		v.mode.Text = if not mode then "MODO SORPRESA EN CADA PARTIDA"
+		v.mode.Text = if not mode then "MODO SORPRESA"
 			elseif fast then "TURBO  ·  " .. mode.name
-			else mode.name .. "  ·  " .. mode.sub
+			else mode.name
 		for s, row in v.rows do
 			local st = mode and mode.stages[s]
 			-- antes de empezar no se sabe qué figura saldrá: solo el tipo de etapa
@@ -128,22 +130,37 @@ local function render(screen)
 			end
 			row.stroke.Transparency = if phase == "playing" and s == stage then 0 else 1
 		end
-		if phase == "playing" and mode then
-			v.footer.Text = (if mode.deck then "CARTA " else "BOLA ") .. count .. " DE " .. mode.balls .. "   ·   " .. players .. (if players == 1 then " JUGADOR" else " JUGADORES")
-		elseif phase == "idle" then
-			v.footer.Text = "¡VEN A JUGAR! ELIGE ESTE LOBBY EN EL MENÚ"
-		end
+	end
+	-- lo que dice el pie si no hay nada más importante (lo pone tick)
+	if phase == "playing" and mode then
+		screen.count = (if mode.deck then "CARTA " else "BOLA ") .. count .. " DE " .. mode.balls .. "   ·   " .. players .. (if players == 1 then " JUGADOR" else " JUGADORES")
+	elseif phase == "idle" then
+		screen.count = "¡VEN A JUGAR! ELIGE ESTE LOBBY EN EL MENÚ"
 	end
 end
 
--- La cuenta atrás cambia cada segundo; lo demás, cuando cambia el lobby.
+-- El pie: entre partidas, la cuenta atrás (cambia cada segundo); mientras se enseña a quien ganó, su canto y su
+-- nombre; jugando, por qué bola va y, por turnos de 4 s, a cuántos les falta 1 (atributo Falta1).
 local function tick(screen)
-	local phase = screen.folder:GetAttribute("Phase")
+	local folder = screen.folder
+	local phase = folder:GetAttribute("Phase")
+	local near = folder:GetAttribute("Falta1") or 0
+	local ok, show = pcall(HttpService.JSONDecode, HttpService, folder:GetAttribute("Showcase") or "")
+	local text, color, names = screen.count or "", C.lime, false
 	if phase == "waiting" or phase == "results" then
-		local left = Ui.time((screen.folder:GetAttribute("NextAt") or 0) - workspace:GetServerTimeNow())
-		for _, v in screen.views do
-			v.footer.Text = (if phase == "waiting" then "LA PARTIDA EMPIEZA EN " else "SIGUIENTE PARTIDA EN ") .. left
+		local left = Ui.time((folder:GetAttribute("NextAt") or 0) - workspace:GetServerTimeNow())
+		text = (if phase == "waiting" then "LA PARTIDA EMPIEZA EN " else "SIGUIENTE PARTIDA EN ") .. left
+	elseif ok and typeof(show) == "table" then
+		local list = {}
+		for _, w in show.winners or {} do
+			table.insert(list, w.name)
 		end
+		text, color, names = (show.call or "") .. "  " .. table.concat(list, ", "), C.gold, true
+	elseif phase == "playing" and near > 0 and os.clock() % 8 >= 4 then
+		text, color = if near == 1 then "¡A 1 JUGADOR LE FALTA 1!" else "¡A " .. near .. " JUGADORES LES FALTA 1!", C.gold
+	end
+	for _, v in screen.views do
+		v.footer.Text, v.footer.TextColor3, v.footer.AutoLocalize = text, color, not names -- los nombres no se traducen
 	end
 end
 
