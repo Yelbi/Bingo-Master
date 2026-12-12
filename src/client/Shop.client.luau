@@ -287,12 +287,13 @@ end
 
 -- Potenciadores: cada tarjeta con su dibujo. Lo que tienes se usa en la ventana POTENCIADORES (Boosts.client), que
 -- se abre desde la fila de arriba. x2gems = una carga de x2 por gemas (Remotes.Boost "buy"); friends = el bonus de amigo
--- (no se compra: se invita).
+-- (no se compra: se invita); premium = el bonus de Roblox Premium (Economy.mult; HAZTE PREMIUM abre la compra de Roblox).
 local BOOSTS = {
 	{ key = "hint3", image = Ui.BOOSTS.hint, color = Ui.HINT },
 	{ key = "coins2x", image = Ui.BOOSTS.x2, color = C.gold },
 	{ key = "x2gems", image = Ui.BOOSTS.x2, color = C.gold },
 	{ key = "friends", image = Ui.BOOSTS.friends, color = Color3.fromHex("#FF7AB6") },
+	{ key = "premium", image = Ui.BOOSTS.premium, color = C.lime },
 }
 local MINUTES = Catalog.X2_SECONDS // 60
 
@@ -317,7 +318,7 @@ local function inventoryRow(p)
 	Ui.label({ Text = "TUS POTENCIADORES", TextSize = 22, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 64), LayoutOrder = 1, Parent = line })
 	local active = if (p.boost or 0) > 0 then " · x2 activo" else ""
 	Ui.label({
-		Text = plural(p.hint or 0, "pista", "pistas") .. " · " .. plural(p.x2 or 0, "carga de x2", "cargas de x2") .. active,
+		Text = plural(p.hint or 0, "lupa", "lupas") .. " · " .. plural(p.x2 or 0, "carga de x2", "cargas de x2") .. active,
 		FontFace = F.bodyBold, TextSize = 17, TextColor3 = C.sub, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 64), LayoutOrder = 2, Parent = line,
 	})
 	local open = Ui.button({
@@ -336,17 +337,22 @@ local function boostCard(b, order: number, p, parent: Instance)
 	Ui.image(b.image, 1, { AnchorPoint = Vector2.zero, Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(PIC, PIC), Parent = card })
 	local name, text, status = "", "", ""
 	local charges = plural(p.x2 or 0, "carga", "cargas")
+	local premium = player.MembershipType == Enum.MembershipType.Premium
 	-- sin el tiempo: la tienda no se redibuja cada segundo (el tiempo vivo está arriba y en POTENCIADORES)
 	local x2Status = (if (p.boost or 0) > 0 then "x2 activo · tienes " else "Tienes ") .. charges
 	if b.key == "hint3" then
 		local def = Catalog.PRODUCTS.hint3
-		name, text, status = Ui.upper(def.name), def.text, "Tienes " .. plural(p.hint or 0, "pista", "pistas")
+		name, text, status = Ui.upper(def.name), def.text, "Tienes " .. plural(p.hint or 0, "lupa", "lupas")
 	elseif b.key == "coins2x" then
 		local def = Catalog.PRODUCTS.coins2x
 		name, text, status = "MONEDAS X2 · " .. Catalog.X2_CHARGES .. " CARGAS", def.text, x2Status
 	elseif b.key == "x2gems" then
 		name, status = "MONEDAS X2 · 1 CARGA", x2Status
 		text = "Una carga de " .. MINUTES .. " minutos de juego con el doble de monedas. Actívala cuando quieras."
+	elseif b.key == "premium" then
+		name = "BONUS PREMIUM"
+		text = "+" .. math.round(Catalog.PREMIUM_BONUS * 100) .. " % de monedas al jugar si tienes Roblox Premium. Se suma al VIP y al bonus de amigo."
+		status = if premium then "Activo: tienes Roblox Premium" else ""
 	else
 		local friends = player:GetAttribute("Friends") or 0
 		name = "BONUS DE AMIGO"
@@ -369,6 +375,8 @@ local function boostCard(b, order: number, p, parent: Instance)
 		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, Ui.num(Catalog.X2_GEMS), if enough then C.lime else C.panelDark, "gem", enough)
 	elseif b.key == "friends" then
 		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, "INVITAR AMIGOS", C.cyan)
+	elseif b.key == "premium" then
+		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, if premium then "ACTIVO" else "HAZTE PREMIUM", if premium then C.panelDark else C.lime, nil, not premium)
 	else
 		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, "R$ " .. Catalog.PRODUCTS[b.key].robux, ROBUX)
 	end
@@ -376,6 +384,11 @@ local function boostCard(b, order: number, p, parent: Instance)
 		if b.key == "friends" then
 			Audio.play("click")
 			Ui.invite()
+		elseif b.key == "premium" then
+			if not premium then
+				Audio.play("click")
+				pcall(MarketplaceService.PromptPremiumPurchase, MarketplaceService, player)
+			end
 		elseif b.key == "x2gems" then
 			local ok, message = Remotes.Boost:InvokeServer("buy")
 			if ok then
@@ -403,9 +416,9 @@ local function vipCard(p, parent: Instance)
 	Ui.label({ Text = "Las mejores ventajas de Bingo Master, para siempre.", FontFace = F.bodyBold, TextSize = 19, TextColor3 = C.text, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(200, 40), Size = UDim2.fromOffset(560, 30), Parent = card })
 	Ui.image(Ui.CROWN, 1, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -62, 0.5, 6), Size = UDim2.fromOffset(190, 190), Rotation = -8, Parent = card })
 	local perks = {
-		"+25 % de monedas en todo lo que ganes jugando",
+		"+25 % de monedas y de XP al jugar, y +25 % de gemas",
 		"Una misión diaria más (más gemas cada día)",
-		"Etiqueta VIP dorada sobre tu personaje",
+		"Etiqueta VIP dorada y título Realeza VIP",
 		"Legendarios: marcador Corona, cartón Neón VIP y mascota Bolita Real",
 		"Las mesas VIP y el trono legendario de la plaza",
 	}
@@ -838,6 +851,11 @@ Ui.onProfile(render)
 player:GetAttributeChangedSignal("Friends"):Connect(function()
 	if tab == "boost" then
 		render() -- la tarjeta del bonus de amigo dice si está activo
+	end
+end)
+Players.PlayerMembershipChanged:Connect(function(who)
+	if who == player and tab == "boost" then
+		render() -- la del bonus Premium, también (al hacerse Premium desde el juego)
 	end
 end)
 

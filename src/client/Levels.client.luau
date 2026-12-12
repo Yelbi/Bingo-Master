@@ -147,8 +147,8 @@ local function prizeRow(item, state: string)
 	end)
 end
 
--- Después del último premio: gemas extra cada LEVEL_EVERY niveles.
-local function extraRow()
+-- Después del último premio: gemas extra cada LEVEL_EVERY niveles (con VIP, +25 %).
+local function extraRow(vip: boolean)
 	local row = Ui.new("Frame", { LayoutOrder = (Catalog.LEVEL_TOP + 1) * 2, Size = UDim2.new(1, 0, 0, ROW_H - 16), Parent = list })
 	Ui.tile(row, nil, 12)
 	Ui.label({
@@ -160,12 +160,12 @@ local function extraRow()
 	})
 	Ui.gem(24, { LayoutOrder = 1, Parent = line })
 	Ui.label({
-		Text = "+" .. Catalog.LEVEL_EXTRA_GEMS .. " gemas cada " .. Catalog.LEVEL_EVERY .. " niveles", FontFace = F.bodyBold, TextSize = 18, LayoutOrder = 2,
+		Text = "+" .. Catalog.withVip(Catalog.LEVEL_EXTRA_GEMS, vip) .. " gemas cada " .. Catalog.LEVEL_EVERY .. " niveles", FontFace = F.bodyBold, TextSize = 18, LayoutOrder = 2,
 		AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = line,
 	})
 end
 
-local listLevel = nil -- nivel con el que se hizo la lista: solo se rehace si cambia
+local listLevel = nil -- nivel (y VIP) con el que se hizo la lista: solo se rehace si cambia
 
 local function clearList()
 	listLevel = nil
@@ -182,6 +182,7 @@ local function render()
 	end
 	local p = Ui.profile() or {}
 	local level, xp = p.level or 1, p.xp or 0
+	local vip = Ui.hasPass(p, "vip")
 	local need = Catalog.xpToNext(level)
 	levelLabel.Text = "NIVEL " .. level
 	fill.Size = UDim2.fromScale(math.clamp(xp / need, 0, 1), 1)
@@ -196,7 +197,7 @@ local function render()
 	Ui.coin(24, { LayoutOrder = 1, Parent = prizes })
 	Ui.label({ Text = "+" .. Ui.num(reward.coins), FontFace = F.number, TextSize = 20, LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = prizes })
 	Ui.gem(26, { LayoutOrder = 3, Parent = prizes })
-	Ui.label({ Text = "+" .. reward.gems, FontFace = F.number, TextSize = 20, LayoutOrder = 4, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = prizes })
+	Ui.label({ Text = "+" .. Catalog.withVip(reward.gems, vip), FontFace = F.number, TextSize = 20, LayoutOrder = 4, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = prizes })
 	-- el próximo nivel con premio especial: un objeto, un título o los dos
 	local nextAt = nil
 	for l in Catalog.titleByLevel do
@@ -217,13 +218,14 @@ local function render()
 		nextPrize.Text = "Premio especial en el nivel " .. nextAt .. ": Título " .. title.name
 	else
 		local extraAt = (math.max(level, Catalog.LEVEL_TOP) // Catalog.LEVEL_EVERY + 1) * Catalog.LEVEL_EVERY
-		nextPrize.Text = "Gemas extra en el nivel " .. extraAt .. ": +" .. Catalog.LEVEL_EXTRA_GEMS
+		nextPrize.Text = "Gemas extra en el nivel " .. extraAt .. ": +" .. Catalog.withVip(Catalog.LEVEL_EXTRA_GEMS, vip)
 	end
-	if listLevel == level then
+	local key = level .. (if vip then "vip" else "")
+	if listLevel == key then
 		return
 	end
 	clearList()
-	listLevel = level
+	listLevel = key
 	local function state(l)
 		return if l <= level then "done" elseif l == nextAt then "next" else "later"
 	end
@@ -236,7 +238,7 @@ local function render()
 	for l, item in Catalog.titleByLevel do
 		prizeRow(item, state(l))
 	end
-	extraRow()
+	extraRow(vip)
 end
 
 gui:GetPropertyChangedSignal("Enabled"):Connect(function()

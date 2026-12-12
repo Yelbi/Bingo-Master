@@ -22,7 +22,8 @@ local TIPS = {
 	"Ganas monedas en cada etapa: la línea, la figura y el cartón lleno.",
 	"Siéntate en una mesa si quieres, pero no hace falta: juegas desde que llegas al lobby.",
 	"Antes de cada partida eliges cuántos cartones juegas, de 1 a 6, gratis.",
-	"En los lobbies de cada modo podéis votar una partida TURBO: una bola cada 4 segundos.",
+	"Cada 5 niveles ganas un objeto exclusivo para tu colección.",
+	"Con una lupa, el número que acaba de salir se ilumina en tus cartones durante toda la partida.",
 	"Entra cada día para no perder tu racha de recompensas.",
 }
 
@@ -35,7 +36,11 @@ local function new(className: string, props: { [string]: any }, parent: Instance
 	return inst
 end
 
-local gui = new("ScreenGui", { Name = "Carga", IgnoreGuiInset = true, DisplayOrder = 100, ResetOnSpawn = false })
+-- Sibling, como el resto de pantallas: con el Global de Instance.new las caras y letras de las bolas del logo
+-- quedaban debajo de la bola (ZIndex 2) y no se veían.
+local gui = new("ScreenGui", {
+	Name = "Carga", IgnoreGuiInset = true, DisplayOrder = 100, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
 local group = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 }, gui)
 -- el degradado va en su propio fondo blanco: puesto en el CanvasGroup teñiría también el logo y los textos
 local backdrop = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 0 }, group)

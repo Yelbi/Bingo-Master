@@ -108,7 +108,7 @@ local function renderDaily(p)
 			reward(prizes, "coins", prize.coins, size, 1)
 		end
 		if prize.gems then
-			reward(prizes, "gems", prize.gems, size, 2)
+			reward(prizes, "gems", Catalog.withVip(prize.gems, Ui.hasPass(p, "vip")), size, 2) -- lo que da de verdad (VIP: +25 %)
 		end
 		if done then
 			tile.BackgroundTransparency = 0.45
@@ -134,7 +134,7 @@ end
 -- Icono de cada tipo de misión (las de un modo concreto, "play:<modo>", van como "play").
 local KIND_ICON = { play = "dice", stage = "★", win = "trophy", coins = "coin" }
 
-local function missionRow(index: number, m, def)
+local function missionRow(index: number, m, def, vip: boolean)
 	local done = m.progress >= def.goal
 	local row = Ui.new("Frame", { LayoutOrder = index, Size = UDim2.new(1, 0, 0, ROW_H), Parent = list })
 	Ui.tile(row, if done and not m.claimed then C.lime else nil, 12)
@@ -169,7 +169,7 @@ local function missionRow(index: number, m, def)
 		Ui.new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6) }),
 	})
 	Ui.gem(28, { Parent = prize })
-	Ui.label({ Text = "+" .. def.gems, FontFace = F.number, TextSize = 20, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = prize })
+	Ui.label({ Text = "+" .. Catalog.withVip(def.gems, vip), FontFace = F.number, TextSize = 20, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), Parent = prize })
 	local ready = done and not m.claimed
 	local button = Ui.button({
 		Text = if m.claimed then "RECLAMADA" elseif done then "RECLAMAR" else "EN CURSO", TextSize = 18,
@@ -233,12 +233,12 @@ local function render()
 	for i, m in missions.list do
 		local def = Catalog.missionById[m.id]
 		if def then
-			missionRow(i, m, def)
+			missionRow(i, m, def, Ui.hasPass(p, "vip"))
 		end
 	end
 	if not Ui.hasPass(p, "vip") then
 		Ui.label({
-			Text = "Con VIP tienes una misión más cada día.", FontFace = F.body, TextSize = 15, TextColor3 = C.dim,
+			Text = "Con VIP tienes una misión más cada día y +25 % de gemas.", FontFace = F.body, TextSize = 15, TextColor3 = C.dim,
 			LayoutOrder = 99, Size = UDim2.new(1, 0, 0, 24), Parent = list,
 		})
 	end

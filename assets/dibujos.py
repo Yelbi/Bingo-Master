@@ -1341,6 +1341,10 @@ def potenciador_x2() -> str:  # Monedas x2: dos monedas de oro y un x2 verde lim
     return moneda('mb', 152, 92, 58) + moneda('mf', 100, 128, 70) + rotulo_texto('x2', 178, 228, 88, 'url(#lime)')
 
 
+def potenciador_premium() -> str:  # bonus de Roblox Premium: una moneda de oro grande y un +10% verde lima
+    return moneda('pm', 116, 112, 84) + sparkle(206, 46, 16, '#FFF1B0') + rotulo_texto('+10%', 160, 236, 70, 'url(#lime)')
+
+
 def amigo(p: str, cx: float, cy: float, c: str) -> str:  # cabeza y hombros de un amigo, de un solo color, sonriendo
     body = f'<path d="M {cx - 58},{cy + 116} C {cx - 60},{cy + 16} {cx + 60},{cy + 16} {cx + 58},{cy + 116} Z"/>'
     head = f'<circle cx="{cx}" cy="{cy}" r="40"/>'
@@ -1489,11 +1493,11 @@ def main():
     made.append(render('producto-titulo-leyenda', producto_titulo('leyenda'), 512))
     made.append(render('producto-titulo-majestad', producto_titulo('majestad'), 512))
     made.append(render('producto-pistas', producto_pistas(), 512))
-    for name, draw in (('pista', potenciador_pista), ('x2', potenciador_x2), ('amigos', potenciador_amigos)):
+    for name, draw in (('pista', potenciador_pista), ('x2', potenciador_x2), ('amigos', potenciador_amigos), ('premium', potenciador_premium)):
         made.append(render(f'potenciador-{name}', acabado(draw())))
     for name, draw in INSIGNIAS:
         made.append(render(f'insignia-{name}', draw(), 512))
-    assert len(made) == 36 + 2 + len(SELLOS) + 2 + len(ESQUINAS) + 10 + 3 + len(INSIGNIAS), len(made)
+    assert len(made) == 36 + 2 + len(SELLOS) + 2 + len(ESQUINAS) + 10 + 4 + len(INSIGNIAS), len(made)
     print(f'{len(made)} dibujos en {DEST}')
     if len(sys.argv) > 1:  # hoja de muestra: grande sobre el color de una casilla y pequeña como en un móvil
         from PIL import Image

@@ -8,6 +8,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Rides = require(ReplicatedStorage.Shared.Rides)
@@ -211,18 +212,41 @@ local function notifyNear(at: Vector3, radius: number, text: string)
 end
 
 -- ── Balones del campo y bolas de la piscina ──
--- Los empuja la física (quien esté cerca). Si se escapan (más allá de su atributo Range) o caen, vuelven a su
+-- Son del servidor (su física la lleva él): al tocarlos con el cuerpo salen disparados hacia donde vas (chut), y así
+-- el chut se aplica siempre y todos lo ven igual. Si se escapan (más allá de su atributo Range) o caen, vuelven a su
 -- sitio; si un balón entra en una portería (sensor con la etiqueta Goal), gol para el equipo del atributo Team: el
 -- marcador lo cuenta (a 10 goles gana uno y vuelve a 0-0; tras 15 minutos sin goles, también) y el balón, al centro.
 local function reset(ball: BasePart)
-	pcall(ball.SetNetworkOwner, ball, nil) -- que no lo deshaga el cliente que lo estaba moviendo
 	ball.AssemblyLinearVelocity, ball.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
 	ball.CFrame = CFrame.new(ball:GetAttribute("Home"))
-	task.delay(1, function()
-		if ball.Parent then
-			pcall(ball.SetNetworkOwnershipAuto, ball)
-		end
-	end)
+end
+
+-- Chut: velocidad del balón en `ball` tocado por el cuerpo en `root` (mirando a `look`, andando hacia `move`, a `run`
+-- studs/s): sale desde el cuerpo y hacia donde vas, más fuerte cuanto más corres y un poco por el aire; las bolas de
+-- la piscina (pit), más suave. nil si no hay hacia dónde.
+local function kickVelocity(ball: Vector3, root: Vector3, look: Vector3, move: Vector3, run: number, pit: boolean): Vector3?
+	local flat = (ball - root) * Vector3.new(1, 0, 1)
+	local dir = (if flat.Magnitude > 0.1 then flat.Unit else look * Vector3.new(1, 0, 1)) + move * Vector3.new(1, 0, 1)
+	if dir.Magnitude < 0.1 then
+		return nil
+	end
+	local speed = if pit then math.min(10 + run * 0.6, 22) else math.min(24 + run * 1.3, 52)
+	return dir.Unit * speed + Vector3.new(0, if pit then 6 else 10, 0)
+end
+
+-- Autocomprobación en Studio del chut: corriendo (16) hacia un balón que tienes delante sale recto y fuerte; parado,
+-- flojo; si lo tocas de lado mientras corres hacia delante, sale en diagonal; una bola de la piscina va más despacio.
+if RunService:IsStudio() then
+	local fwd = Vector3.new(0, 0, -1)
+	local v = kickVelocity(Vector3.new(0, 1, -2), Vector3.zero, fwd, fwd, 16, false)
+	assert(v and math.abs(v.X) < 1e-6 and math.abs(v.Z + 44.8) < 1e-6 and v.Y == 10, "Chut: recto y fuerte")
+	local still = kickVelocity(Vector3.new(0, 1, -2), Vector3.zero, fwd, Vector3.zero, 0, false)
+	assert(still and math.abs(still.Z + 24) < 1e-6, "Chut: parado, flojo")
+	local side = kickVelocity(Vector3.new(2, 1, 0), Vector3.zero, fwd, fwd, 16, false)
+	assert(side and side.X > 0 and side.Z < 0 and math.abs(side.X + side.Z) < 1e-6, "Chut: en diagonal")
+	local pit = kickVelocity(Vector3.new(0, 1, -2), Vector3.zero, fwd, fwd, 16, true)
+	assert(pit and (pit * Vector3.new(1, 0, 1)).Magnitude < 22.01 and pit.Y == 6, "Chut: bola de la piscina")
+	assert(kickVelocity(Vector3.new(0, 1, 0), Vector3.zero, Vector3.zero, Vector3.zero, 0, false) == nil, "Chut: sin dirección")
 end
 
 local score, lastGoal = { AZUL = 0, ROJO = 0 }, os.clock()
@@ -239,6 +263,27 @@ showScore()
 task.spawn(function()
 	local balls, goals = CollectionService:GetTagged("KickBall"), CollectionService:GetTagged("Goal")
 	local cooling: { [Instance]: number } = {}
+	local kicked: { [Instance]: number } = {}
+	for _, ball in balls do
+		pcall(ball.SetNetworkOwner, ball, nil)
+		ball.Touched:Connect(function(hit)
+			local character = hit:FindFirstAncestorOfClass("Model")
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			local root = humanoid and humanoid.RootPart
+			if not root or humanoid.Sit or humanoid.Health <= 0 or not Players:GetPlayerFromCharacter(character) then
+				return
+			elseif os.clock() - (kicked[ball] or 0) < 0.3 then
+				return -- un toque, un chut (Touched salta muchas veces mientras se rozan)
+			end
+			local run = (root.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude
+			local pit = (ball:GetAttribute("Range") or 150) < 150
+			local v = kickVelocity(ball.Position, root.Position, root.CFrame.LookVector, humanoid.MoveDirection, run, pit)
+			if v then
+				kicked[ball] = os.clock()
+				ball.AssemblyLinearVelocity = v
+			end
+		end)
+	end
 	local tidy = os.clock()
 	while true do
 		task.wait(0.15)

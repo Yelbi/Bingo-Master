@@ -2,9 +2,11 @@
 -- de Economy, y «Title», de Profiles). Cada cliente lo dibuja para todos y oculta el nombre de Roblox: así el título va
 -- siempre bajo el nombre, a cualquier distancia (los dos miden lo mismo en píxeles, en un mismo cartel). El tuyo no lleva
 -- tu nombre, como hace Roblox: solo VIP y el título, si los tienes. El aspecto de cada título, el de su rango (Looks.title).
+-- En el chat, delante del nombre, las mismas dos etiquetas (Looks.chatTags).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
 
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
@@ -91,4 +93,16 @@ end
 Players.PlayerAdded:Connect(watch)
 for _, player in Players:GetPlayers() do
 	task.spawn(watch, player)
+end
+
+TextChatService.OnIncomingMessage = function(message: TextChatMessage)
+	local props = Instance.new("TextChatMessageProperties")
+	local player = message.TextSource and Players:GetPlayerByUserId(message.TextSource.UserId)
+	if player then
+		local tags = Looks.chatTags(player:GetAttribute("Vip") == true, Catalog.itemById[player:GetAttribute("Title") or ""])
+		if tags ~= "" then
+			props.PrefixText = tags .. " " .. message.PrefixText
+		end
+	end
+	return props
 end

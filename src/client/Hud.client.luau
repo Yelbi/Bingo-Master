@@ -1,7 +1,8 @@
 -- HUD de partida: a la izquierda, una columna con el lobby, la bola, las 3 etapas y los botones; a la derecha,
 -- hasta 6 cartones, lo más grandes que quepan.
 -- Jugando solo hay tres botones (cantar, POTENCIADORES y OCULTAR); entre partidas, en su sitio, los menús.
--- Con una pista activa (atributo Hint del jugador = la partida), el número que acaba de salir lleva un aro turquesa.
+-- Con una lupa activa (atributo Hint del jugador = la partida), el número que acaba de salir se ilumina en turquesa,
+-- con una lupa en su esquina.
 -- Las marcas son locales; al cantar se mandan al servidor, que es quien decide.
 -- Se puede ocultar para ver el mundo (atributo Expanded del ScreenGui); se abre solo al empezar otra partida y al
 -- sentarse.
@@ -16,6 +17,7 @@ local HttpService = game:GetService("HttpService")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
 local Ui = require(script.Parent.Ui)
@@ -78,7 +80,7 @@ local STAGES_H = 2 * L.stagePad + 3 * L.stageRow + 2 * L.stageGap
 local ACT_Y = LEFT_TOP + L.gameH + SEP + STAGES_H + SEP
 local ACT_H = BOTTOM - ACT_Y
 local DEPTH = if compact then 2 else 3 -- grosor de las casillas del cartón (se hunden al marcarlas)
-local RING = if compact then 2 else 3 -- aro de una casilla: dorado si completa la etapa, turquesa con la pista (uno más)
+local RING = if compact then 2 else 3 -- aro de una casilla: dorado si completa la etapa, turquesa con la lupa (dos más)
 
 -- Estado del lobby (copiado de los atributos del servidor)
 local folder: Folder? = nil
@@ -106,7 +108,7 @@ local profile = nil
 local theme, dauber = Looks.card(nil), Looks.dauber(nil)
 local shownLook = nil
 local pickedCards: number? = nil -- lo que acabas de elegir, hasta que llega en el perfil
-local hintOn = false -- la pista está activa en esta partida (paintCells)
+local hintOn = false -- la lupa está activa en esta partida (paintCells)
 local expanded = true
 local summary = nil -- lo ganado en la última partida (Remotes.Summary)
 
@@ -378,7 +380,7 @@ local claimShine = Ui.shine(claimBtn, 1.6)
 claimShine.Position, claimShine.Size = UDim2.fromOffset(-8, -10), UDim2.new(1, 16, 1, 20) -- el destello cruza el botón entero, sin el margen del texto
 claimShine.Visible = false
 local claimReady = false
--- POTENCIADORES: la lupa de la pista y el texto; abre su ventana (Boosts.client)
+-- POTENCIADORES: la lupa y el texto; abre su ventana (Boosts.client)
 local boostBtn = Ui.button({
 	Text = "", BackgroundColor3 = C.panel, Position = UDim2.fromOffset(PAD_SIDE, claimY + L.claimH + L.depth + L.gap + 2), Size = UDim2.fromOffset(INNER, L.boostH),
 	Parent = playGroup,
@@ -607,6 +609,39 @@ local function canClaim(): boolean
 	return false
 end
 
+-- La marca de la lupa en cada cartón: la casilla teñida de turquesa (respira despacio, salvo con MENOS EFECTOS) y
+-- una lupa en su esquina. Una por cartón basta (el último número sale como mucho una vez en cada uno): se crea la
+-- primera vez y va de casilla en casilla.
+local lupas: { [number]: { frame: Frame, breath: Tween? } } = {}
+local function showLupa(i: number, c, on: boolean)
+	local l = lupas[i]
+	if not on then
+		if l and l.frame.Parent == c.face then
+			l.frame.Visible = false
+		end
+		return
+	end
+	if not l then
+		local frame = Ui.new("Frame", {
+			Name = "Lupa", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Ui.HINT, BackgroundTransparency = 0.5, BorderSizePixel = 0,
+		}, { Ui.corner(c.radius) })
+		Ui.image(Ui.BOOSTS.hint, 0.46, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 1, 0, -1), Parent = frame })
+		l = { frame = frame }
+		lupas[i] = l
+	end
+	l.frame.Parent = c.face
+	l.frame.Visible = true
+	local calm = settingOn("calm", false)
+	if calm and l.breath then
+		l.breath:Cancel()
+		l.breath = nil
+		l.frame.BackgroundTransparency = 0.5
+	elseif not calm and not l.breath then
+		l.breath = TweenService:Create(l.frame, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.7 })
+		l.breath:Play()
+	end
+end
+
 local function paintCell(i: number, idx: number)
 	local c = cells[i][idx]
 	local v = c.value
@@ -621,16 +656,18 @@ local function paintCell(i: number, idx: number)
 		completes = Bingo.isComplete(cardsMode, stage, figures[stage], cards[i], marks[i])
 		marks[i][v] = nil
 	end
-	-- con la pista, aro turquesa en el número que acaba de salir mientras no lo marques (entra con un pulso suave)
+	-- con la lupa, el número que acaba de salir se ilumina mientras no lo marques: aro turquesa más grueso (entra con
+	-- un pulso suave), la casilla teñida y una lupa en la esquina
 	local hinted = hintOn and not marked and v == drawnList[#drawnList]
 	c.stroke.Color = if hinted then Ui.HINT else C.gold
-	c.stroke.Thickness = if hinted then RING + 1 else RING
+	c.stroke.Thickness = if hinted then RING + 2 else RING
 	c.stroke.Transparency = if hinted then 0 elseif completes then 0.15 else 1
 	if hinted and not c.hinted and not settingOn("calm", false) then
-		c.stroke.Thickness = RING + 6
-		Ui.tween(c.stroke, { Thickness = RING + 1 }, 0.6, Enum.EasingStyle.Quad)
+		c.stroke.Thickness = RING + 7
+		Ui.tween(c.stroke, { Thickness = RING + 2 }, 0.6, Enum.EasingStyle.Quad)
 	end
 	c.hinted = hinted
+	showLupa(i, c, hinted)
 	c.stamp.Visible = marked
 	c.button:SetAttribute("Marked", marked)
 	c.text.TextColor3 = if marked then Looks.markText(dauber, theme.ink) else theme.ink
@@ -690,9 +727,9 @@ local function refreshClaim()
 	showBtn.BackgroundColor3 = if ready then C.gold else C.lime
 end
 
--- El botón de los potenciadores dice si la pista está activa en esta partida (paintCells lo calcula).
+-- El botón de los potenciadores dice si la lupa está activa en esta partida (paintCells lo calcula).
 local function refreshBoost()
-	boostText.Text = if hintOn then "PISTA ACTIVA" else "POTENCIADORES"
+	boostText.Text = if hintOn then "LUPA ACTIVA" else "POTENCIADORES"
 	boostText.TextColor3 = if hintOn then Ui.HINT else C.text
 end
 
@@ -825,6 +862,12 @@ end
 
 local function buildCards()
 	cardsArea:ClearAllChildren()
+	for _, l in lupas do
+		if l.breath then
+			l.breath:Cancel()
+		end
+	end
+	table.clear(lupas) -- se fueron con sus casillas
 	table.clear(cells)
 	table.clear(outlines)
 	table.clear(heads)
@@ -937,9 +980,9 @@ local function buildCards()
 			if icon then -- en la Lotería, el dibujo; marcada, el sello asoma alrededor
 				Ui.image(icon, 0.7, { ZIndex = 2, Parent = face })
 			end
-			local stroke = Ui.stroke(C.gold, RING, 1) -- la casilla que te falta o, con la pista, el último número
+			local stroke = Ui.stroke(C.gold, RING, 1) -- la casilla que te falta o, con la lupa, el último número
 			stroke.Parent = button
-			cells[i][idx] = { button = button, face = face, stamp = stamp, text = text, stroke = stroke, value = value }
+			cells[i][idx] = { button = button, face = face, stamp = stamp, text = text, stroke = stroke, value = value, radius = cellRadius }
 			button.Activated:Connect(function()
 				toggle(i, idx)
 			end)

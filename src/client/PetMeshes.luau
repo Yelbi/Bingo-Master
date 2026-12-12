@@ -2,7 +2,8 @@
 -- sus piezas: la malla y su textura, el tamaño original de la malla (meshSize), el que tiene en la mascota (size) y
 -- dónde va (cf), con la mascota centrada, de 2.3 studs en su medida mayor y mirando hacia -Z. PetLooks las monta
 -- (Part + SpecialMesh) y anima las piezas sueltas (alas, colas, aletas, capa, corona). `bolita` es la de la Bolita
--- Real: blanca, para teñirla.
+-- Real: blanca, para teñirla. La bola de la Bolita Real salió con la cara buena mirando a +Z y dos ojos sueltos
+-- delante: su textura es la original sin esos ojos (assets: textura retocada el 12/12) y su receta la gira.
 
 local V = Vector3.new
 
@@ -63,7 +64,7 @@ return {
 		{ name = "tail", mesh = "rbxassetid://135151398979475", tex = "rbxassetid://122086322877529", meshSize = V(1.044, 1.161, 1.145), size = V(1.044, 1.161, 1.145), cf = CFrame.new(-0.551, -0.57, 0.234) },
 	} },
 	pet_ball = { parts = { -- 2.30 × 2.17 × 1.78
-		{ name = "ball", mesh = "rbxassetid://77472493211489", tex = "rbxassetid://73406880164704", meshSize = V(2.3, 1.863, 1.78), size = V(2.3, 1.863, 1.78), cf = CFrame.new(0, -0.154, 0) },
+		{ name = "ball", mesh = "rbxassetid://77472493211489", tex = "rbxassetid://70718098076506", meshSize = V(2.3, 1.863, 1.78), size = V(2.3, 1.863, 1.78), cf = CFrame.new(0, -0.154, 0) },
 		{ name = "crown", mesh = "rbxassetid://111533143396120", tex = "rbxassetid://119167063410243", meshSize = V(1.045, 0.525, 1.04), size = V(1.045, 0.525, 1.04), cf = CFrame.new(-0.001, 0.823, 0.003) },
 	} },
 	pet_whale = { parts = { -- 2.22 × 1.61 × 2.30
@@ -78,11 +79,11 @@ return {
 		{ name = "cape", mesh = "rbxassetid://124773042714274", tex = "rbxassetid://100528556527797", meshSize = V(1.512, 0.887, 1.142), size = V(1.512, 0.887, 1.142), cf = CFrame.new(0.036, -0.707, 0.027) },
 		{ name = "tail", mesh = "rbxassetid://112427773767309", tex = "rbxassetid://129651742141677", meshSize = V(0.365, 0.406, 0.192), size = V(0.365, 0.406, 0.192), cf = CFrame.new(-0.688, -0.879, 0.062) },
 	} },
-	pet_griffin = { parts = { -- 2.30 × 2.04 × 1.88
-		{ name = "body", mesh = "rbxassetid://91762074089551", tex = "rbxassetid://93509852147693", meshSize = V(1.532, 2.04, 1.71), size = V(1.532, 2.04, 1.71), cf = CFrame.new(-0.001, 0, -0.086) },
-		{ name = "left wing", mesh = "rbxassetid://72615117635882", tex = "rbxassetid://90516583413165", meshSize = V(0.869, 0.888, 0.357), size = V(0.869, 0.888, 0.357), cf = CFrame.new(-0.715, -0.005, -0.28) },
-		{ name = "right wing", mesh = "rbxassetid://122668161578927", tex = "rbxassetid://104456026794623", meshSize = V(0.87, 0.888, 0.354), size = V(0.87, 0.888, 0.354), cf = CFrame.new(0.715, -0.006, -0.281) },
-		{ name = "tail", mesh = "rbxassetid://136839160507240", tex = "rbxassetid://84961322059273", meshSize = V(0.439, 0.412, 0.352), size = V(0.439, 0.412, 0.352), cf = CFrame.new(0.274, -0.604, 0.765) },
+	pet_griffin = { parts = { -- 1.80 × 2.30 × 1.85 (rehecho el 12/12: el primero no tenía patas de atrás)
+		{ name = "body", mesh = "rbxassetid://111573109447422", tex = "rbxassetid://97593227847882", meshSize = V(1.8, 2.3, 1.852), size = V(1.8, 2.3, 1.852), cf = CFrame.new(0.001, 0, 0) },
+		{ name = "left wing", mesh = "rbxassetid://122038276801116", tex = "rbxassetid://124764649278626", meshSize = V(0.551, 0.528, 0.423), size = V(0.551, 0.528, 0.423), cf = CFrame.new(-0.626, -0.214, 0.084) },
+		{ name = "right wing", mesh = "rbxassetid://132155597419787", tex = "rbxassetid://94802454560616", meshSize = V(0.547, 0.529, 0.424), size = V(0.547, 0.529, 0.424), cf = CFrame.new(0.624, -0.213, 0.084) },
+		{ name = "tail", mesh = "rbxassetid://100296536217195", tex = "rbxassetid://85188096704081", meshSize = V(0.388, 0.334, 0.395), size = V(0.388, 0.334, 0.395), cf = CFrame.new(-0.467, -0.512, 0.635) },
 	} },
 	bolita = { parts = { -- 0.42 × 0.39 × 0.42
 		{ name = "body", mesh = "rbxassetid://110490557045858", tex = "rbxassetid://117285385252920", meshSize = V(1, 0.934, 1), size = V(0.42, 0.392, 0.42), cf = CFrame.new(0, 0, 0) },

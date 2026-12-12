@@ -530,6 +530,7 @@ Ui.BOOSTS = {
 	hint = "rbxassetid://101752556176933", -- la pista: una lupa de aro turquesa
 	x2 = "rbxassetid://111376369118249", -- Monedas x2: dos monedas y un x2
 	friends = "rbxassetid://81920710041688", -- bonus de amigo: dos amigos y un corazón
+	premium = "rbxassetid://76565687877378", -- bonus de Roblox Premium: una moneda y +10%
 }
 Ui.HINT = Color3.fromHex("#2BB8CC") -- turquesa de la pista: el aro de la casilla en la partida, como en su dibujo
 

@@ -5,6 +5,9 @@
 -- suena siempre y enseguida. En el americano se dicen dos audios seguidos: la letra y el número («B», «12»).
 -- Si un audio no carga (por ejemplo, si lo retirara la moderación), esa frase se genera al jugar con
 -- AudioTextToSpeech, que Roblox limita a unas 6 frases nuevas por minuto y jugador: cada una se pide una sola vez.
+-- Quien no tiene Roblox en español lo oye en su idioma: sus frases se generan todas así, con AutoLocalize (Roblox las
+-- traduce y elige la voz de su idioma). Con el cupo, en su primera partida alguna bola se queda sin decir; las que ya
+-- se dijeron suenan enseguida.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,6 +35,10 @@ output.Parent = holder
 local function settings()
 	local p = Ui.profile()
 	return p and p.settings or {}
+end
+
+local function spanish(): boolean
+	return string.sub(player.LocaleId, 1, 2) == "es"
 end
 
 local function volume(): number
@@ -64,8 +71,11 @@ local function recorded(text: string): AudioPlayer?
 	return audio
 end
 
--- Los audios de una frase («B, 12» son dos), o nil si alguna parte no está grabada.
+-- Los audios de una frase («B, 12» son dos), o nil si alguna parte no está grabada (o si no juega en español).
 local function prepare(text: string): { AudioPlayer }?
+	if not spanish() then
+		return nil
+	end
 	local list = {}
 	for _, part in string.split(text, ", ") do
 		local audio = recorded(part)
@@ -131,9 +141,9 @@ local function fetch(text: string)
 	loading[text] = true
 	task.spawn(function()
 		local tts = Instance.new("AudioTextToSpeech")
-		tts.Text = text
+		tts.Text = if text == "6" then "seis" else text -- medido: «6» suelto no carga (Roblox lo rechaza); «seis», sí
 		tts.VoiceId = VOICE
-		tts.AutoLocalize = false -- en español para todos, como los audios grabados
+		tts.AutoLocalize = not spanish() -- en español, como los audios grabados; si no, traducida a su idioma
 		tts.Parent = holder
 		connect(tts)
 		local ok, status = pcall(tts.LoadAsync, tts)
@@ -231,9 +241,11 @@ bind()
 
 -- Alguien de tu lobby cantó una etapa (también tú): se oye lo que cantó.
 local lastCall = { text = "", at = 0 }
-for _, mode in Bingo.MODES do
-	for stage in mode.stages do
-		recorded(Bingo.callText(mode, stage)) -- cargados desde el principio: suenan en cuanto alguien canta
+if spanish() then
+	for _, mode in Bingo.MODES do
+		for stage in mode.stages do
+			recorded(Bingo.callText(mode, stage)) -- cargados desde el principio: suenan en cuanto alguien canta
+		end
 	end
 end
 Remotes.Winner.OnClientEvent:Connect(function(news)

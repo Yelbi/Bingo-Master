@@ -139,14 +139,15 @@ end
 
 -- Paga los premios de nivel (Catalog.levelReward) que falten hasta d.level; d.levelReward = último nivel pagado.
 -- Un perfil de antes (sin levelReward) recibe solo los objetos y las gemas extra de los niveles que ya tenía: sus
--- monedas ya las pagó la regla de antes (50 por nivel). Sin el bono VIP. Devuelve lo que dio.
-local function settleLevels(d): { coins: number, gems: number, items: { any } }
+-- monedas ya las pagó la regla de antes (50 por nivel). Con vip, las gemas llevan el bono VIP (las monedas no).
+-- Devuelve lo que dio.
+local function settleLevels(d, vip: boolean): { coins: number, gems: number, items: { any } }
 	local paid = { coins = 0, gems = 0, items = {} }
 	local currency = d.levelReward ~= nil
 	for level = (d.levelReward or 1) + 1, d.level do
 		local r = Catalog.levelReward(level)
 		local coins = if currency then r.coins else 0
-		local gems = if currency then r.gems else r.gems - Catalog.LEVEL_GEMS
+		local gems = Catalog.withVip(if currency then r.gems else r.gems - Catalog.LEVEL_GEMS, vip)
 		d.coins += coins
 		d.gems += gems
 		paid.coins += coins
@@ -158,6 +159,16 @@ local function settleLevels(d): { coins: number, gems: number, items: { any } }
 	end
 	d.levelReward = math.max(d.levelReward or 1, d.level)
 	return paid
+end
+
+-- Autocomprobación en Studio: subir del 2 al 3 da las monedas del nivel 3 y sus gemas, con el bono VIP solo en las
+-- gemas.
+if RunService:IsStudio() then
+	local d = { level = 3, levelReward = 2, coins = 0, gems = 0, owned = {} }
+	local paid = settleLevels(d, true)
+	assert(paid.coins == 75 and paid.gems == 4 and d.gems == 4 and d.coins == 75 and d.levelReward == 3, "Niveles: gemas con VIP")
+	local plain = { level = 3, levelReward = 2, coins = 0, gems = 0, owned = {} }
+	assert(settleLevels(plain, false).gems == 3, "Niveles: gemas sin VIP")
 end
 
 -- Títulos que se ganan (Catalog: earn) y que el perfil ya ha logrado: se dan una sola vez. Devuelve los nuevos.
@@ -210,10 +221,11 @@ if RunService:IsStudio() then
 	assert(#earn(d) == 0, "Títulos: se dan dos veces")
 end
 
--- Multiplicador de las monedas por jugar: el VIP y el bonus de amigo (friends = amigos de Roblox en el servidor) se
--- suman, y «Monedas x2» lo dobla todo.
-local function mult(vip: boolean, friends: number, boost: boolean): number
+-- Multiplicador de las monedas por jugar: el VIP, el bonus de amigo (friends = amigos de Roblox en el servidor) y el
+-- de Roblox Premium se suman, y «Monedas x2» lo dobla todo.
+local function mult(vip: boolean, friends: number, boost: boolean, premium: boolean?): number
 	local bonus = 1 + (if vip then Catalog.VIP_BONUS else 0) + (if friends > 0 then Catalog.FRIEND_BONUS else 0)
+		+ (if premium then Catalog.PREMIUM_BONUS else 0)
 	return if boost then bonus * 2 else bonus
 end
 
@@ -238,8 +250,8 @@ local function boostStep(d, action: string): (boolean, string?)
 	return false, nil
 end
 
--- Autocomprobación en Studio: el VIP y el bonus de amigo se suman (uno o varios amigos dan lo mismo) y el x2 lo
--- dobla todo.
+-- Autocomprobación en Studio: el VIP, el bonus de amigo y Premium se suman (uno o varios amigos dan lo mismo) y el
+-- x2 lo dobla todo.
 if RunService:IsStudio() then
 	local function near(a: number, b: number): boolean
 		return math.abs(a - b) < 1e-9
@@ -249,6 +261,8 @@ if RunService:IsStudio() then
 	assert(near(mult(true, 0, false), 1.25), "Monedas: con VIP")
 	assert(near(mult(true, 1, false), 1.35), "Monedas: con VIP y amigo")
 	assert(near(mult(true, 1, true), 2.7), "Monedas: con VIP, amigo y x2")
+	assert(near(mult(false, 0, false, true), 1.1), "Monedas: con Premium")
+	assert(near(mult(true, 1, true, true), 2.9), "Monedas: con VIP, amigo, Premium y x2")
 	-- cargas de x2: activar suma tiempo (también si ya corre) y comprar con gemas da una carga
 	local d = { x2 = 1, boost = 60, gems = 30 }
 	assert(boostStep(d, "activate") and d.x2 == 0 and d.boost == 60 + Catalog.X2_SECONDS, "x2: activar una carga")
@@ -259,14 +273,17 @@ if RunService:IsStudio() then
 	assert(not boostStep(d, "otra"), "x2: acción que no existe")
 end
 
--- Monedas y XP por jugar (con el VIP, el bonus de amigo y Monedas x2). Devuelve monedas dadas, XP y si subió de nivel.
--- sku = de dónde salen, para la analítica (Etapa1, Partida…).
+-- Monedas y XP por jugar (las monedas con el VIP, el bonus de amigo, Premium y Monedas x2; la XP con el VIP).
+-- Devuelve monedas dadas, XP dada y si subió de nivel. sku = de dónde salen, para la analítica (Etapa1, Partida…).
 function Economy.reward(player: Player, coins: number, xp: number, sku: string): (number, number, boolean)
 	local given, levelUp, balance, gemBalance, level = 0, false, 0, 0, 0
 	local paid = { coins = 0, gems = 0 }
+	local vip = Economy.hasPass(player, "vip")
+	xp = Catalog.withVip(xp, vip)
 	Profiles.update(player, function(d)
 		refresh(player, d)
-		given = math.round(coins * mult(Economy.hasPass(player, "vip"), player:GetAttribute("Friends") or 0, d.boost > 0))
+		local premium = player.MembershipType == Enum.MembershipType.Premium -- se lee cada vez: vale al hacerse Premium
+		given = math.round(coins * mult(vip, player:GetAttribute("Friends") or 0, d.boost > 0, premium))
 		d.coins += given
 		d.week.coins += given
 		d.xp += xp
@@ -275,7 +292,7 @@ function Economy.reward(player: Player, coins: number, xp: number, sku: string):
 			d.level += 1
 			levelUp = true
 		end
-		paid = settleLevels(d)
+		paid = settleLevels(d, vip)
 		earn(d) -- títulos de nivel: los nombra el aviso de subir de nivel del cliente (TopBar)
 		balance, gemBalance, level = d.coins, d.gems, d.level
 	end)
@@ -361,7 +378,7 @@ function Economy.useHint(player: Player): boolean
 		end
 	end)
 	if ok then
-		Analytics.economy(player, false, "Pistas", 1, left, Enum.AnalyticsEconomyTransactionType.Gameplay, "Pista")
+		Analytics.economy(player, false, "Lupas", 1, left, Enum.AnalyticsEconomyTransactionType.Gameplay, "Lupa")
 	end
 	return ok
 end
@@ -387,15 +404,16 @@ function Economy.claimDaily(player: Player): (boolean, string?)
 		end
 		local streak = if data.daily.day == today - 1 then data.daily.streak % #Catalog.DAILY + 1 else 1
 		data.daily = { day = today, streak = streak }
-		given = Catalog.DAILY[streak]
-		data.coins += given.coins or 0
-		data.gems += given.gems or 0
+		local prize = Catalog.DAILY[streak]
+		given = { coins = prize.coins or 0, gems = Catalog.withVip(prize.gems or 0, Economy.hasPass(player, "vip")) }
+		data.coins += given.coins
+		data.gems += given.gems
 		d = data
 	end)
 	if given and d then
 		local timed, sku = Enum.AnalyticsEconomyTransactionType.TimedReward, "Dia" .. d.daily.streak
-		Analytics.economy(player, true, "Monedas", given.coins or 0, d.coins, timed, sku)
-		Analytics.economy(player, true, "Gemas", given.gems or 0, d.gems, timed, sku)
+		Analytics.economy(player, true, "Monedas", given.coins, d.coins, timed, sku)
+		Analytics.economy(player, true, "Gemas", given.gems, d.gems, timed, sku)
 	end
 	return given ~= nil, if given then nil else "Ya la reclamaste hoy"
 end
@@ -406,12 +424,13 @@ function Economy.claimMission(player: Player, index: number): (boolean, string?)
 		local m = d.missions.list[index]
 		local def = m and Catalog.missionById[m.id]
 		if def and d.missions.day == Catalog.day() and not m.claimed and m.progress >= def.goal then
+			local gems = Catalog.withVip(def.gems, Economy.hasPass(player, "vip"))
 			m.claimed = true
-			d.gems += def.gems
+			d.gems += gems
 			d.stats.missions += 1 -- las de siempre: dan títulos (Catalog, earn = "missions")
 			titles = earn(d)
 			ok = true
-			Analytics.economy(player, true, "Gemas", def.gems, d.gems, Enum.AnalyticsEconomyTransactionType.Gameplay, def.id)
+			Analytics.economy(player, true, "Gemas", gems, d.gems, Enum.AnalyticsEconomyTransactionType.Gameplay, def.id)
 		end
 	end)
 	titleNews(player, titles)
@@ -517,7 +536,7 @@ local function grantProduct(player: Player, key: string)
 			d.x2 += Catalog.X2_CHARGES -- se activan cuando quiera (POTENCIADORES)
 		elseif key == "hint3" then
 			d.hint += Catalog.HINTS
-			Analytics.economy(player, true, "Pistas", Catalog.HINTS, d.hint, Enum.AnalyticsEconomyTransactionType.IAP, key)
+			Analytics.economy(player, true, "Lupas", Catalog.HINTS, d.hint, Enum.AnalyticsEconomyTransactionType.IAP, key)
 		elseif product.item then
 			local item = Catalog.itemById[product.item]
 			d.owned[item.id] = true
@@ -685,7 +704,7 @@ local function onLoaded(player: Player)
 	-- antes de esperar a los pases: así ninguna subida llega antes que la puesta al día de un perfil de antes
 	local paid, titles, coins, gems = nil, {}, 0, 0
 	Profiles.update(player, function(d)
-		paid = settleLevels(d)
+		paid = settleLevels(d, false) -- aún no se sabe si es VIP (solo paga perfiles de antes de los premios de nivel)
 		titles = earn(d) -- p. ej. quien ya pasó del nivel 10 antes de que hubiera títulos
 		coins, gems = d.coins, d.gems
 	end)

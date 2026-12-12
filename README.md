@@ -1,22 +1,63 @@
-# CODING AGENTS: READ THIS FIRST
+# Bingo Master
 
-This is a **handoff bundle** from Claude Design (claude.ai/design).
+Juego de bingo para Roblox, en español, con traducción al inglés y al portugués. Los jugadores aparecen en una
+plaza grande con mesas de bingo, atracciones y una tienda. Jugar es gratis, con 1 a 6 cartones.
 
-A user mocked up designs in HTML/CSS/JS using an AI design tool, then exported this bundle so a coding agent can implement the designs for real.
+Página del juego: https://www.roblox.com/games/109024114778782
 
-## What you should do — IMPORTANT
+## Reglas que el código respeta
 
-**Read `dise-o-de-bingo-para-roblox/project/Bingo Master UI v2.dc.html` in full.** The user had this file open when they triggered the handoff, so it's almost certainly the primary design they want built. Read it top to bottom — don't skim. Then **follow its imports**: open every file it pulls in (shared components, CSS, scripts) so you understand how the pieces fit together before you start implementing.
+- Sin apuestas ni compras al azar. Los Robux nunca compran monedas ni gemas: solo adornos (marcadores, cartones,
+  mascotas, títulos) y comodidades (pase VIP, lupas, cargas de x2).
+- Sin automarcado y sin desmarcar: cada jugador marca sus números. La lupa solo resalta.
+- 4 modos: Americano (75 bolas), Británico (90, sin repetir), Lotería (36 cartas con dibujo) y Bingo 80
+  (4×4 por colores). Cada partida tiene 3 etapas: una línea, una figura (dos líneas en el
+  Británico) y cartón lleno.
+- Una bola cada 7 segundos y 30 segundos entre partidas.
 
-**If anything is ambiguous, ask the user to confirm before you start implementing.** It's much cheaper to clarify scope up front than to build the wrong thing.
+## Estructura
 
-## About the design files
+Rojo sincroniza estas carpetas con Studio (el mapa está en `default.project.json`):
 
-The design medium is **HTML/CSS/JS** — these are prototypes, not production code. Your job is to **recreate them pixel-perfectly** in whatever technology makes sense for the target codebase (React, Vue, native, whatever fits). Match the visual output; don't copy the prototype's internal structure unless it happens to fit.
+| Carpeta | En Studio | Qué hay |
+|---|---|---|
+| `src/shared` | ReplicatedStorage.Shared | Reglas del bingo (`Bingo.luau`), catálogo y precios de la tienda (`Catalog.luau`), viajes de la plaza (`Rides.luau`) |
+| `src/server` | ServerScriptService.Server | Partidas y lobbies, economía y compras, perfiles guardados, construcción de la plaza (`World.luau`), atracciones, ranking y analítica |
+| `src/client` | StarterPlayer.StarterPlayerScripts.Client | Interfaz y efectos: cartones, tienda, niveles, misiones, cantor, mascotas, títulos |
+| `src/first` | ReplicatedFirst | Pantalla de carga y logo |
 
-**Don't render these files in a browser or take screenshots unless the user asks you to.** Everything you need — dimensions, colors, layout rules — is spelled out in the source. Read the HTML and CSS directly; a screenshot won't tell you anything they don't.
+Los RemoteEvents y RemoteFunctions están en ReplicatedStorage.Remotes, declarados en `default.project.json`.
 
-## Bundle contents
+El mapa no está guardado en el lugar: `World.luau` construye la plaza al arrancar el servidor. En Studio el lugar
+solo tiene el terreno base.
 
-- `dise-o-de-bingo-para-roblox/README.md` — this file
-- `dise-o-de-bingo-para-roblox/project/` — the `Diseño de bingo para Roblox` project files (HTML prototypes, assets, components)
+Otras carpetas:
+
+- `assets/`: dibujos del juego (`dibujos.py`), miniaturas de la página (`miniaturas.py`) y los PNG que generan.
+- `project/`: prototipos HTML del diseño original. Solo de referencia; no se usan en el juego.
+- `docs/superpowers/`: diseño y plan de cada tanda de cambios.
+
+## Cómo trabajar
+
+Hace falta Roblox Studio con el plugin de Rojo, y Rojo 7.7.
+
+1. Ejecuta `rojo serve` en la carpeta del repositorio. En Linux con Vinegar, `./dev.sh` hace lo mismo y además
+   arranca el puente MCP para Studio.
+2. Abre el lugar del juego en Studio y pulsa **Connect** en el plugin de Rojo. Desde ahí, cada cambio en `src/`
+   llega solo a Studio.
+3. Pulsa **Play** para probar. Al arrancar corren autocomprobaciones (`RulesCheck.server.luau` y comprobaciones
+   dentro de los módulos); si alguna falla, sale en rojo en la ventana Output.
+4. Para publicar: **Archivo → Publicar en Roblox**.
+
+En Studio los perfiles se guardan en un almacén aparte (`Perfiles_studio`), así las pruebas no tocan los datos de
+los jugadores (`Perfiles_v1`).
+
+## Dibujos
+
+`python3 assets/dibujos.py` dibuja los iconos, sellos e insignias como SVG y los pasa a PNG de 256×256 en
+`assets/iconos/`. Necesita `resvg`. Para subirlos a Roblox desde Studio con Vinegar, cópialos antes a
+`~/Imágenes/bingo-master`, porque Studio solo ve esa carpeta y `~/Documentos`.
+
+## Ramas
+
+Se trabaja en `desarrollo`.

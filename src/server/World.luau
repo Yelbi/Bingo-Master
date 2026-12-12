@@ -591,6 +591,37 @@ local function dirtCircle(c: Vector3, radius: number, material: Enum.Material?, 
 	end
 end
 
+-- Hierba alta que atraviesa los suelos: bajo cada suelo plano y fino (losa o disco de hasta 1,6 de grueso) y en 4
+-- studs alrededor, la hierba del terreno pasa a LeafyGrass (verde y sin briznas altas: ni asoma por el suelo ni deja
+-- el borde marrón de la rejilla de 4). Se hace al final de build, con todo el mundo ya puesto. Medido el 12/12:
+-- 38 suelos tenían hierba debajo.
+local function clearGrassUnderFloors(root: Instance)
+	for _, p in root:GetDescendants() do
+		if p:IsA("Part") and p.Transparency < 0.9 then
+			local cf, size, c = p.CFrame, p.Size, p.Position
+			if p.Shape == Enum.PartType.Cylinder and math.abs(cf.RightVector.Y) > 0.98 and size.X <= 1.6 and size.Y >= 4 then
+				local r, y0, y1 = size.Y / 2 + 4, c.Y - size.X / 2 - 4, c.Y + size.X / 2 + 2
+				for z = -r, r, 4 do
+					-- el ancho de la franja, por su borde más cercano al centro: medido por el lado del borde lejano, la
+					-- primera franja salía sin anchura y dejaba hierba en el borde sur del disco
+					local near = math.max(0, z, -(z + 4))
+					local half = math.sqrt(math.max(0, r * r - near * near))
+					if half > 2 then -- una caja sin anchura no vale como región
+						dirt(Vector3.new(c.X - half, y0, c.Z + z), Vector3.new(c.X + half, y1, c.Z + z + 4), M.Grass, M.LeafyGrass)
+					end
+				end
+			elseif p.Shape == Enum.PartType.Block and math.abs(cf.UpVector.Y) > 0.98 and size.Y <= 1.6 and size.X >= 3 and size.Z >= 3 then
+				local ext = Vector3.new( -- la caja alineada con los ejes que cubre la losa (puede estar girada), y 4 más
+					math.abs(cf.RightVector.X) * size.X / 2 + math.abs(cf.LookVector.X) * size.Z / 2 + 4,
+					size.Y / 2,
+					math.abs(cf.RightVector.Z) * size.X / 2 + math.abs(cf.LookVector.Z) * size.Z / 2 + 4
+				)
+				dirt(c - ext - Vector3.new(0, 4, 0), c + ext + Vector3.new(0, 2, 0), M.Grass, M.LeafyGrass)
+			end
+		end
+	end
+end
+
 -- Colinas entre los radios r0 y r1 alrededor de `c`; `skip` descarta sitios (p. ej. donde está el mar).
 local function hills(c: Vector3, count: number, r0: number, r1: number, material: Enum.Material, skip: ((Vector3) -> boolean)?)
 	for k = 1, count do
@@ -2479,7 +2510,9 @@ end
 -- ── El Pico Nevado y su teleférico ──
 
 local CABLE_LOW, CABLE_HIGH, CABLE_HANG = 3.2, 10, 9.6 -- suelo de la cabina en la estación de abajo y en la de arriba (sobre el suelo), y del suelo de la cabina al cable
-local CABLE_TRAVEL, CABLE_DWELL = 30, 12
+-- 303 studs de cable en 10 s y 5 s en cada estación para subir: con la espera, de media unos 17 s de estación a
+-- estación (lo peor, 25); andando por el camino de la montaña son 25 s (medido el 12/12 con PathfindingService)
+local CABLE_TRAVEL, CABLE_DWELL = 10, 5
 local BOAT_TRAVEL, BOAT_DWELL = 14, 10
 
 -- Pone a un Model los datos de una cabina de ida y vuelta (ver Rides.luau) y lo cuelga del mundo.
@@ -2627,7 +2660,8 @@ local function campfire(at: Vector3)
 	fire.Color, fire.SecondaryColor = Color3.fromRGB(255, 150, 70), Color3.fromRGB(255, 214, 120)
 	fire.Parent = glow
 	light(glow, Color3.fromRGB(255, 170, 100), 20, 1.1)
-	ambience(at + Vector3.new(0, 2, 0), 121442216641422, 0.4, 40)
+	-- crepitar en bucle de la biblioteca de Roblox (el de antes, un audio corto subido por otro, se oía raro)
+	ambience(at + Vector3.new(0, 2, 0), 9112780193, 0.35, 40)
 	for k = 0, 3 do
 		local a = (k + 0.5) / 4 * 2 * math.pi
 		local spot = at + Vector3.new(math.cos(a) * 7, 0, math.sin(a) * 7)
@@ -3414,7 +3448,14 @@ local function maze(c: Vector3)
 	end
 	local function hedge(a: Vector3, b: Vector3)
 		local mid = (a + b) / 2 + Vector3.new(0, H / 2, 0)
-		part({ Size = Vector3.new(1.6, H, (b - a).Magnitude + 1.6), CFrame = CFrame.lookAt(mid, b + Vector3.new(0, H / 2, 0)), Color = HEDGE, Material = M.Grass })
+		local cf, length = CFrame.lookAt(mid, b + Vector3.new(0, H / 2, 0)), (b - a).Magnitude + 1.6
+		part({ Size = Vector3.new(1.6, H, length), CFrame = cf, Color = HEDGE, Material = M.Grass })
+		-- encima, una pared invisible: saltando no se sube a los setos (medido: sin ella se cruzaban por arriba). La
+		-- cámara no choca con ella por ser transparente; los rayos sí la ven (CanQuery no vale con CanCollide)
+		part({
+			Name = "TopeSeto", Size = Vector3.new(1.6, 16, length), CFrame = cf * CFrame.new(0, H / 2 + 8, 0),
+			Transparency = 1, CanTouch = false, CastShadow = false,
+		})
 	end
 	for i = 0, N do -- paredes de norte a sur (entre las columnas i e i + 1)
 		for j = 1, N do
@@ -3791,6 +3832,7 @@ local function build()
 			make(info, at)
 		end
 	end
+	clearGrassUnderFloors(folder)
 	-- medido: al arrancar el servidor, los rayos no ven el terreno hasta que pasa un paso de física
 	local started = os.clock()
 	repeat

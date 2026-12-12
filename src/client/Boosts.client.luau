@@ -1,6 +1,6 @@
 -- Ventana POTENCIADORES: lo que tienes y para qué sirve cada uno.
---   Pistas: USAR durante una partida; desde ese momento hasta que acaba, el número que acaba de salir se resalta en
---     tus cartones (lo dibuja Hud.client con el atributo Hint). No marca nada: marcas tú.
+--   Lupas (en el código, pistas): USAR durante una partida; desde ese momento hasta que acaba, el número que acaba
+--     de salir se ilumina en tus cartones (lo dibuja Hud.client con el atributo Hint). No marca nada: marcas tú.
 --   Monedas x2: ACTIVAR gasta una carga y suma Catalog.X2_SECONDS de juego; se ve el tiempo que queda.
 --   Bonus de amigo: activo si juega en el servidor alguien que es tu amigo en Roblox (atributo Friends); INVITAR.
 -- CONSEGUIR MÁS abre la pestaña de la tienda. Se abre desde el botón de la partida, el «x2» de la barra de arriba y
@@ -23,7 +23,7 @@ local state = ReplicatedStorage:WaitForChild("LobbyState")
 local PINK = Color3.fromHex("#FF7AB6")
 local MINUTES = Catalog.X2_SECONDS // 60
 local PERCENT = math.round(Catalog.FRIEND_BONUS * 100)
-local HINT_TEXT = "Una pista dura una partida: desde que la usas, el número que acaba de salir se resalta en tus cartones. Lo marcas tú."
+local HINT_TEXT = "Una lupa dura una partida: desde que la usas, el número que acaba de salir se ilumina en tus cartones. Lo marcas tú."
 
 local gui, body = Ui.window("Boosts", "POTENCIADORES", 820, 520, "potion", Ui.HINT)
 local BW, BH = body.Size.X.Offset, body.Size.Y.Offset
@@ -62,7 +62,7 @@ local function row(order: number, image: string, name: string, accent: Color3)
 	return { pill = pill, info = info, button = button }
 end
 
-local hintRow = row(1, Ui.BOOSTS.hint, "PISTAS", Ui.HINT)
+local hintRow = row(1, Ui.BOOSTS.hint, "LUPAS", Ui.HINT)
 local x2Row = row(2, Ui.BOOSTS.x2, "MONEDAS X2", C.gold)
 local friendRow = row(3, Ui.BOOSTS.friends, "BONUS DE AMIGO", PINK)
 local more = Ui.button({
@@ -141,7 +141,7 @@ hintRow.button.Activated:Connect(function()
 		return
 	elseif not game or player:GetAttribute("Hint") == game then
 		Audio.play("error")
-		Ui.toast(if game then "Ya tienes una pista en esta partida" else "La pista se usa durante una partida", C.sub)
+		Ui.toast(if game then "Ya usas una lupa en esta partida" else "La lupa se usa durante una partida", C.sub)
 		return
 	end
 	busy = true
@@ -149,11 +149,11 @@ hintRow.button.Activated:Connect(function()
 	busy = false
 	if ok then
 		Audio.play("win")
-		Ui.toast("¡Pista activada! Hasta que acabe la partida, el número que sale se resalta en tus cartones", Ui.HINT)
+		Ui.toast("¡Lupa activada! Hasta que acabe la partida, el número que sale se ilumina en tus cartones", Ui.HINT)
 		Ui.close(gui) -- de vuelta a los cartones
 	else
 		Audio.play("error")
-		Ui.toast(message or "No se pudo usar la pista", C.sub)
+		Ui.toast(message or "No se pudo usar la lupa", C.sub)
 	end
 	refresh()
 end)

@@ -125,7 +125,7 @@ Ui.onProfile(function(p)
 		for l = last.level + 1, p.level do
 			local r = Catalog.levelReward(l)
 			won.coins += r.coins
-			won.gems += r.gems
+			won.gems += Catalog.withVip(r.gems, Ui.hasPass(p, "vip"))
 		end
 		Ui.toast("¡Nivel " .. p.level .. "! +" .. Ui.num(won.coins) .. " monedas · +" .. won.gems .. " gemas", C.lime)
 		for l = last.level + 1, p.level do

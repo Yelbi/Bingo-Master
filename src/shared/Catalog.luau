@@ -19,10 +19,15 @@ Catalog.LEVEL_EXTRA_GEMS = 25
 function Catalog.levelCoins(level: number): number
 	return 25 * level
 end
-Catalog.VIP_BONUS = 0.25 -- +25 % de monedas con el pase VIP
+Catalog.VIP_BONUS = 0.25 -- con el pase VIP: +25 % de monedas al jugar (Economy.mult), de XP y de gemas (withVip)
+-- XP o gemas con el bono VIP, si lo tiene.
+function Catalog.withVip(n: number, vip: boolean): number
+	return if vip then math.round(n * (1 + Catalog.VIP_BONUS)) else n
+end
 Catalog.FRIEND_BONUS = 0.1 -- +10 % si juega en tu servidor alguien que es tu amigo en Roblox (se suma al VIP)
+Catalog.PREMIUM_BONUS = 0.1 -- +10 % con Roblox Premium (se suma al VIP y al bonus de amigo)
 -- Potenciadores. «Monedas x2» se guarda en cargas de X2_SECONDS de juego que se activan cuando quieras: X2_CHARGES
--- con Robux o una por X2_GEMS gemas. Cada pista dura una partida: HINTS con Robux.
+-- con Robux o una por X2_GEMS gemas. Cada lupa (en el código, hint/pista) dura una partida: HINTS con Robux.
 Catalog.X2_SECONDS = 15 * 60
 Catalog.X2_CHARGES = 2
 Catalog.X2_GEMS = 25
@@ -195,7 +200,7 @@ Catalog.ITEMS = {
 -- Robux. id = el número que da Roblox al crear el pase o el producto; 0 = todavía no está creado
 -- (en Studio se simula la compra para poder probarlo; en el juego publicado sale «Muy pronto»).
 Catalog.PASSES = {
-	vip = { id = 2117070334, name = "VIP", robux = 99, text = "+25 % de monedas, una misión diaria más, etiqueta VIP, marcador Corona, cartón Neón VIP, mascota Bolita Real, título Realeza VIP, y las mesas VIP y el trono de la plaza." },
+	vip = { id = 2117070334, name = "VIP", robux = 99, text = "+25 % de monedas y de XP al jugar y +25 % de gemas, una misión diaria más, etiqueta VIP, título Realeza VIP, marcador Corona, cartón Neón VIP, mascota Bolita Real, y las mesas VIP y el trono de la plaza." },
 }
 -- Servidor privado (lo vende Roblox; se activó por Open Cloud, privateServerPriceRobux). Si cambia allí el
 -- precio, cámbialo aquí: solo se usa para el texto del botón.
@@ -206,8 +211,8 @@ Catalog.PRODUCTS = {
 		text = Catalog.X2_CHARGES .. " cargas de " .. Catalog.X2_SECONDS // 60 .. " minutos de juego con el doble de monedas. Actívalas cuando quieras.",
 	},
 	hint3 = {
-		id = 3742215387, name = Catalog.HINTS .. " pistas", robux = 10,
-		text = "Cada pista dura una partida: el número que acaba de salir se resalta en tus cartones. Lo marcas tú.",
+		id = 3742215387, name = Catalog.HINTS .. " lupas", robux = 10,
+		text = "Cada lupa dura una partida: el número que acaba de salir se ilumina en tus cartones. Lo marcas tú.",
 	},
 	dauber_galaxy = { id = 3742215392, name = "Marcador Galaxia", robux = 25, item = "dauber_galaxy" },
 	card_diamond = { id = 3742215394, name = "Cartón Diamante", robux = 35, item = "card_diamond" },
@@ -328,6 +333,12 @@ do
 	assert(r65.gems == 28 and r65.item == nil, "Catálogo: premio del nivel 65")
 	assert(Catalog.titleByLevel[10] and Catalog.titleByLevel[10].id == "title_lv10", "Catálogo: título del nivel 10")
 end
+
+-- El VIP da +VIP_BONUS de XP y de gemas (de todas: misiones, racha diaria y niveles), redondeado: ninguna fuente da
+-- menos de 3 gemas, así que siempre suma al menos una.
+assert(Catalog.withVip(3, true) == 4 and Catalog.withVip(5, true) == 6 and Catalog.withVip(10, true) == 13, "Catálogo: gemas con VIP")
+assert(Catalog.withVip(15, true) == 19 and Catalog.withVip(20, true) == 25, "Catálogo: XP y gemas con VIP")
+assert(Catalog.withVip(10, false) == 10 and Catalog.withVip(0, true) == 0, "Catálogo: sin VIP o sin nada")
 
 -- Insignias de Roblox. id = el número que da Roblox al crearla; 0 = todavía no está creada (no se da).
 -- Se dan en Economy.badge, una vez por jugador.

@@ -922,6 +922,18 @@ function Looks.title(item, parent: Instance, height: number): Frame
 	return plate
 end
 
+-- Lo que va delante del nombre en el chat (Titles.client): [VIP] en oro y [título] del color de su rango; "" sin ninguno.
+function Looks.chatTags(vip: boolean, title): string
+	local tags = {}
+	if vip then
+		table.insert(tags, `<font color="#{GOLD:ToHex():upper()}">[VIP]</font>`)
+	end
+	if title then
+		table.insert(tags, `<font color="{Catalog.rarity[title.rarity].color}">[{title.name}]</font>`)
+	end
+	return table.concat(tags, " ")
+end
+
 -- Lo que falta o no cumple su rango (Catalog.RARITIES): normal y raro, nada que se mueva ni brille (un decorado quieto,
 -- como las estrellas de Medianoche, sí); épico, efectos sin moverse; mítico y legendario, efectos y animación. Los
 -- títulos, según su rango (TITLE). Vacío si está todo bien.
@@ -952,6 +964,11 @@ end
 if RunService:IsStudio() then
 	local bad = Looks.check(Catalog.ITEMS)
 	assert(#bad == 0, "Looks: " .. table.concat(bad, ", "))
+	-- las etiquetas del chat: VIP en oro, el título del color de su rango, y nada si no hay ninguna
+	local legend, star = Catalog.itemById.title_legend, Catalog.itemById.title_star
+	assert(Looks.chatTags(true, legend) == '<font color="#FFC53D">[VIP]</font> <font color="#FFC53D">[Leyenda Viviente]</font>', "Chat: VIP y título")
+	assert(Looks.chatTags(false, star) == '<font color="#A66BFF">[Estrella del Bingo]</font>', "Chat: solo el título")
+	assert(Looks.chatTags(false, nil) == "", "Chat: sin etiquetas")
 end
 
 return Looks

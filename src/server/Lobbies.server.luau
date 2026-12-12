@@ -443,17 +443,18 @@ Remotes.Vote.OnServerEvent:Connect(function(player: Player, choice: any)
 	countVotes(lobby)
 end)
 
--- Pista: desde que la usas hasta que acaba la partida, el número que acaba de salir se resalta en tus cartones si lo
--- tienes (lo dibuja Hud.client con el atributo Hint). No marca nada: marcas tú. Una por partida; se compran con Robux.
+-- Lupa (en el código, pista): desde que la usas hasta que acaba la partida, el número que acaba de salir se ilumina
+-- en tus cartones si lo tienes (lo dibuja Hud.client con el atributo Hint). No marca nada: marcas tú. Una por
+-- partida; se compran con Robux.
 Remotes.UseHint.OnServerInvoke = function(player: Player): (boolean, string?)
 	local lobby = lobbyOf(player)
 	local g = lobby and lobby.game
 	if not g or not g.cards[player.UserId] then
-		return false, "La pista se usa durante una partida"
+		return false, "La lupa se usa durante una partida"
 	elseif g.hints[player.UserId] then
-		return false, "Ya tienes una pista en esta partida"
+		return false, "Ya usas una lupa en esta partida"
 	elseif not Economy.useHint(player) then
-		return false, "No te quedan pistas"
+		return false, "No te quedan lupas"
 	end
 	g.hints[player.UserId] = true
 	player:SetAttribute("Hint", g.id)
