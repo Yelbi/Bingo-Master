@@ -1,8 +1,9 @@
 -- Lo que se usa en la plaza, del lado de cada jugador (lo construye World.luau y lo decide
--- Attractions.server.luau): el rebote de las camas elásticas, bajar de una atracción en su andén, el botón de
--- cada parada solo con una cabina con sitio (y el cartel con lo que falta), el texto de los asientos VIP (y la
--- tienda si no eres VIP), esconder las bolas doradas que ya encontraste, el botón del regalo diario, el
--- fotomatón, los catalejos, la meta del laberinto y la guerra de bolas de nieve (tirar, SOLTAR y dibujar los tiros).
+-- Attractions.server.luau): el rebote de las camas elásticas, bajar de una atracción en su andén (o del tiovivo,
+-- al suelo de fuera), el botón de cada parada solo con una cabina con sitio (y el cartel con lo que falta), el
+-- texto de los asientos VIP (y la tienda si no eres VIP), esconder las bolas doradas que ya encontraste, el botón
+-- del regalo diario, el fotomatón, los catalejos, la meta del laberinto (y su cámara cerca) y la guerra de bolas de
+-- nieve (tirar, SOLTAR y dibujar los tiros).
 
 local CaptureService = game:GetService("CaptureService")
 local CollectionService = game:GetService("CollectionService")
@@ -12,6 +13,7 @@ local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local StarterPlayer = game:GetService("StarterPlayer")
 
 local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Rides = require(ReplicatedStorage.Shared.Rides)
@@ -60,7 +62,8 @@ end)
 -- ── Atracciones ──
 
 -- Al levantarse de una cabina (saltando, o porque el servidor baja a todos al llegar), al andén más cercano:
--- nadie cae del teleférico ni de la noria.
+-- nadie cae del teleférico ni de la noria. Del tiovivo, al suelo de fuera de su base, por el lado en que ibas (y,
+-- mientras vas montado, sus botones de montar se esconden).
 local _, hintRoot = Ui.screen("Atraccion", playerGui)
 local hint = Ui.label({
 	Text = "Salta para bajar", FontFace = F.bodyBold, TextSize = 18, BackgroundTransparency = 0.25, BackgroundColor3 = C.night,
@@ -73,12 +76,21 @@ local function watch(character: Model)
 		return
 	end
 	local exits: { CFrame } = {}
+	local spin: Model? = nil -- el tiovivo en que vas montado
 	humanoid.Seated:Connect(function(active, seat)
 		local car = active and seat and seat:FindFirstAncestorWhichIsA("Model")
+		local root = character:FindFirstChild("HumanoidRootPart")
 		if car and car:HasTag("RideCar") then
 			exits = { car:GetAttribute("Exit1"), car:GetAttribute("Exit2") } -- la noria solo tiene Exit1
+		elseif car and car:HasTag("Carousel") then
+			spin = car
+		elseif not active and spin and root and root:IsA("BasePart") then
+			local center = spin:GetPivot().Position
+			local out = ((root.Position - center) * Vector3.new(1, 0, 1)).Unit
+			local spot = center + out * spin:GetAttribute("ExitRadius") + Vector3.new(0, 2.5, 0)
+			spin = nil
+			task.defer(character.PivotTo, character, CFrame.lookAt(spot, spot + out))
 		elseif not active and exits[1] then
-			local root = character:FindFirstChild("HumanoidRootPart")
 			local best = exits[1]
 			for _, e in exits do
 				if root and (e.Position - root.Position).Magnitude < (best.Position - root.Position).Magnitude then
@@ -88,9 +100,15 @@ local function watch(character: Model)
 			exits = {}
 			task.defer(character.PivotTo, character, best)
 		else
-			exits = {}
+			exits, spin = {}, nil
 		end
-		hint.Visible = exits[1] ~= nil
+		hint.Visible = exits[1] ~= nil or spin ~= nil
+		for _, box in CollectionService:GetTagged("CarouselStop") do
+			local prompt = box:FindFirstChildOfClass("ProximityPrompt")
+			if prompt then
+				prompt.Enabled = spin == nil
+			end
+		end
 	end)
 end
 player.CharacterAdded:Connect(watch)
@@ -229,8 +247,9 @@ local function borrowCamera(view: CFrame, fov: number, run: () -> ())
 end
 
 -- Fotomatón: tu personaje sube a la tarima mirando a la cámara del trípode y la tuya se pone en ella; cuenta
--- 3-2-1 con la interfaz escondida y saca la foto (CaptureService, sin interfaz). Luego se puede guardar o compartir
--- (Roblox pregunta antes de cada cosa); mientras, la cámara sigue en el fotomatón.
+-- 3-2-1 con la interfaz escondida y saca la foto (CaptureService, sin interfaz). Luego se puede guardar en el
+-- dispositivo (Roblox pregunta antes); mientras, la cámara sigue en el fotomatón. Sin COMPARTIR: compartir lo que se
+-- captura en el juego cuenta en la clasificación de contenido.
 local photoGui, photoRoot = Ui.screen("Fotomaton", playerGui)
 photoGui.DisplayOrder = 70
 local countLabel = Ui.label({
@@ -238,15 +257,15 @@ local countLabel = Ui.label({
 	Size = UDim2.fromOffset(240, 160), Visible = false, Parent = photoRoot,
 }, { Ui.new("UIStroke", { Color = C.night, Thickness = 4 }) }) -- contorno de la cifra (Ui.stroke haría un recuadro)
 local photoPanel = Ui.new("Frame", {
-	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -36), Size = UDim2.fromOffset(520, 118),
+	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -36), Size = UDim2.fromOffset(355, 118),
 	BackgroundColor3 = C.night, BackgroundTransparency = 0.08, Visible = false, Parent = photoRoot,
 }, { Ui.corner(16), Ui.stroke(C.gold, 1.5, 0.4) })
 Ui.label({ Text = "¡FOTO HECHA!", TextSize = 26, TextColor3 = C.gold, Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 36), Parent = photoPanel })
 local photo: any = nil -- la última foto (un Capture)
 local photoButtons = {}
-for i, spec in { { "GUARDAR", C.lime }, { "COMPARTIR", C.cyan }, { "LISTO", C.panel } } do
+for i, spec in { { "GUARDAR", C.lime }, { "LISTO", C.panel } } do
 	photoButtons[i] = Ui.button({
-		Text = spec[1], TextSize = 20, BackgroundColor3 = spec[2], TextColor3 = if i == 3 then C.text else C.ink,
+		Text = spec[1], TextSize = 20, BackgroundColor3 = spec[2], TextColor3 = if i == 2 then C.text else C.ink,
 		Position = UDim2.fromOffset(20 + (i - 1) * 165, 54), Size = UDim2.fromOffset(150, 48), Parent = photoPanel,
 	}, { Ui.corner(12) })
 end
@@ -256,11 +275,6 @@ photoButtons[1].Activated:Connect(function()
 	end
 end)
 photoButtons[2].Activated:Connect(function()
-	if photo then -- con el enlace al juego, si el dispositivo lo permite
-		pcall(CaptureService.PromptShareCapture, CaptureService, Content.fromObject(photo), "", function() end, function() end)
-	end
-end)
-photoButtons[3].Activated:Connect(function()
 	photoPanel.Visible = false
 end)
 
@@ -403,6 +417,28 @@ each("MazeGoal", function(goal)
 			Debris:AddItem(sparks, 2)
 		end
 	end)
+end)
+
+-- Dentro del laberinto la cámara no se aleja más de MAZE_ZOOM: desde arriba se vería el camino (con setos de 10,
+-- a 8 del avatar apenas se asoma por encima). Al salir, la de siempre.
+local MAZE_ZOOM = 8
+task.spawn(function()
+	local inside = false
+	while true do
+		task.wait(0.3)
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local now = false
+		if root and root:IsA("BasePart") then
+			for _, goal in CollectionService:GetTagged("MazeGoal") do
+				local half, rel = goal:GetAttribute("Half"), root.Position - (goal :: BasePart).Position
+				now = now or (typeof(half) == "number" and math.abs(rel.X) < half and math.abs(rel.Z) < half and math.abs(rel.Y) < 20)
+			end
+		end
+		if now ~= inside then
+			inside = now
+			player.CameraMaxZoomDistance = if inside then MAZE_ZOOM else StarterPlayer.CameraMaxZoomDistance
+		end
+	end
 end)
 
 -- ── Guerra de bolas de nieve ──

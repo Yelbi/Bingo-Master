@@ -3,6 +3,10 @@
 -- sin acceso a las APIs), se muestra el de este servidor.
 -- Lo ven los clientes en ReplicatedStorage, atributo "Ranking": JSON { week, live, top = {{id, name, coins, title}} }
 -- (title = el título que lleva, Profiles.titleOf).
+-- También guarda los cartones llenos ganados de cada uno (stats.wins, el «Bingos» de leaderstats) en el
+-- OrderedDataStore BINGOS: de ahí salen las pestañas de amigos y global de la lista de jugadores de Roblox, una vez
+-- registrado en el Creator Hub (Leaderboard, activo). Se escribe al entrar (también un 0), cada minuto si cambió y
+-- al salir.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,6 +19,9 @@ local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Profiles = require(script.Parent.Profiles)
 
 local TOP = 25
+local BINGOS = if RunService:IsStudio() then "BingosStudio" else "Bingos"
+local okBingos, bingos = pcall(DataStoreService.GetOrderedDataStore, DataStoreService, BINGOS)
+local wroteWins: { [number]: number } = {} -- [UserId] = cartones llenos ya guardados
 local written: { [number]: number } = {} -- [UserId] = monedas ya guardadas esta semana
 local names: { [number]: string } = {}
 
@@ -37,6 +44,17 @@ local function write(player: Player, week: number)
 	end
 	if pcall(ranking.SetAsync, ranking, tostring(player.UserId), coins) then
 		written[player.UserId] = coins
+	end
+end
+
+local function writeWins(player: Player)
+	local d = Profiles.get(player)
+	local wins = d and d.stats.wins
+	if typeof(wins) ~= "number" or wroteWins[player.UserId] == wins or not okBingos or not Profiles.canSave(player) then
+		return
+	end
+	if pcall(bingos.SetAsync, bingos, tostring(player.UserId), math.floor(wins)) then
+		wroteWins[player.UserId] = wins
 	end
 end
 
@@ -106,6 +124,7 @@ local function tick()
 	end
 	for _, player in Players:GetPlayers() do
 		write(player, week)
+		writeWins(player)
 	end
 	local top = globalTop(week)
 	local live = top ~= nil
@@ -117,8 +136,11 @@ end
 
 Players.PlayerRemoving:Connect(function(player)
 	write(player, Catalog.week())
+	writeWins(player)
 	written[player.UserId] = nil
+	wroteWins[player.UserId] = nil
 end)
+Profiles.Loaded:Connect(writeWins)
 
 task.spawn(function()
 	task.wait(5)

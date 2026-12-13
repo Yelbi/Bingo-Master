@@ -183,4 +183,10 @@ for _, key in Bingo.ORDER do
 	end
 	assert(seenXmas or key == "britanico", key .. ": en Navidad sale el árbol")
 end
+-- El premio de consolación (completar la etapa 1 o 2 cuando ya la ganó otro) es menor que el de ganarla.
+local Catalog = require(game:GetService("ReplicatedStorage").Shared.Catalog)
+assert(#Catalog.LATE_COINS == 2, "consolación: etapas 1 y 2")
+for stage, coins in Catalog.LATE_COINS do
+	assert(coins > 0 and coins < Catalog.STAGE_COINS[stage], "consolación de la etapa " .. stage .. ": menos que ganarla")
+end
 print("✔ Reglas del bingo: OK")

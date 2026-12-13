@@ -17,6 +17,9 @@
 -- que acaba, su cliente resalta el último número en sus cartones; ver Remotes.UseHint) y Playing (id de la partida
 -- en la que tiene cartones, mientras se juega: solo entonces corre su «Monedas x2», ver Economy).
 -- La partida la cobra quien juega: marcar un número (Remotes.Marked) o ganar una etapa. Quien no toca nada, no.
+-- Cada jugador tiene en cada partida un montón de Bingo.MAX_CARDS cartones y juega los primeros que elija: cambiar
+-- cuántos (Economy.saveSettings) vale al momento, también a mitad de partida, y quitar y volver a poner devuelve
+-- los mismos. Completar la etapa 1 o 2 cuando ya la ganó otro da el premio de consolación (Remotes.LateClaim).
 -- Al cantar una etapa, Remotes.Winner avisa a todo el lobby (con quién ganó, para ver su avatar) y ya no sale bola:
 -- los demás tienen TIE_WINDOW s para cantarla también (empate). Luego el juego se para y se enseña a quienes la
 -- ganaron (Showcase: la cámara de cada cliente va a ellos, Winners.client.luau); mientras, se puede reaccionar
@@ -87,7 +90,9 @@ local function deal(lobby, player: Player)
 	end
 	local cards = g.cards[player.UserId]
 	if not cards then
-		cards = Bingo.deal(g.mode, Economy.cardCount(player))
+		local pile = Bingo.deal(g.mode, Bingo.MAX_CARDS) -- en el británico, la tira entera: ningún número se repite
+		g.piles[player.UserId] = pile
+		cards = table.move(pile, 1, Economy.cardCount(player), 1, {})
 		g.cards[player.UserId] = cards
 		Analytics.gameStep(player, g.id, 1, g.mode.key)
 	end
@@ -245,6 +250,8 @@ local function playGame(lobby)
 	local mode = Bingo.MODES[key]
 	local g = {
 		id = gameCount, mode = mode, cards = {}, called = {}, list = {},
+		piles = {}, -- [UserId] = sus Bingo.MAX_CARDS cartones de esta partida; cards[UserId] son los primeros que juega
+		late = {}, -- ["UserId:etapa"] = true: ya cobró el premio de consolación de esa etapa (Remotes.LateClaim)
 		stage = 1, figures = Bingo.pickFigures(mode, Catalog.christmas()), winners = { {}, {}, {} },
 		closeAt = nil :: number?, -- hora a la que se cierra la etapa que alguien ya cantó (ver Claim)
 		showing = false, -- se está enseñando a quien ganó la etapa
@@ -374,6 +381,20 @@ Remotes.ChooseLobby.OnServerInvoke = function(player: Player, key: any): boolean
 	return join(player, key)
 end
 
+-- Lo marcado en un cartón, de lo que manda el cliente (list = los números que marcó): solo cuenta lo que ya salió.
+local function markedOn(g, card: { number }, list: any): { [number]: boolean }
+	local has = {}
+	if typeof(list) == "table" then
+		for k = 1, math.min(#list, #card) do
+			local n = list[k]
+			if typeof(n) == "number" and g.called[n] then
+				has[n] = true
+			end
+		end
+	end
+	return has
+end
+
 -- marks[i] = números que el jugador marcó en su cartón i. Solo cuentan los que ya salieron.
 local lastClaim: { [Player]: number } = {}
 Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, string?)
@@ -397,17 +418,7 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 		return false, nil
 	end
 	for i, card in cards do
-		local has = {}
-		local list = marks[i]
-		if typeof(list) == "table" then
-			for k = 1, math.min(#list, #card) do
-				local n = list[k]
-				if typeof(n) == "number" and g.called[n] then
-					has[n] = true
-				end
-			end
-		end
-		if Bingo.isComplete(g.mode, g.stage, g.figures[g.stage], card, has) then
+		if Bingo.isComplete(g.mode, g.stage, g.figures[g.stage], card, markedOn(g, card, marks[i])) then
 			local stage = g.stage
 			g.winners[stage][player.UserId] = player.DisplayName
 			if not g.closeAt then
@@ -436,6 +447,50 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 	Analytics.custom(player, "CantoFallido", { g.mode.key, g.stage })
 	return false, "Todavía no tienes " .. Bingo.stageName(g.mode, g.stage, g.figures[g.stage])
 end
+
+-- Premio de consolación: quien completa la etapa 1 o 2 cuando ya la ganó otro también cobra (Catalog.LATE_COINS),
+-- una vez por etapa y partida. El cliente lo pide al completarla; marks, como en Claim. Devuelve las monedas dadas
+-- y las etapas que se pagaron.
+local lastLate: { [Player]: number } = {}
+Remotes.LateClaim.OnServerInvoke = function(player: Player, marks: any): (number, { number })
+	local lobby = lobbyOf(player)
+	local g = lobby and lobby.game
+	local cards = g and g.cards[player.UserId]
+	if not cards or typeof(marks) ~= "table" or os.clock() - (lastLate[player] or 0) < 0.4 then
+		return 0, {}
+	end
+	lastLate[player] = os.clock()
+	local total, paid = 0, {}
+	-- las etapas por debajo de la que se juega ya las ganó alguien
+	for stage = 1, math.min(g.stage - 1, #Catalog.LATE_COINS) do
+		local key = player.UserId .. ":" .. stage
+		if not g.late[key] and not g.winners[stage][player.UserId] then
+			for i, card in cards do
+				if Bingo.isComplete(g.mode, stage, g.figures[stage], card, markedOn(g, card, marks[i])) then
+					g.late[key] = true
+					local coins = Economy.reward(player, Catalog.LATE_COINS[stage], 0, "Consolacion" .. stage)
+					local e = g.earned[player.UserId] or { coins = 0, xp = 0, levelUp = false }
+					g.earned[player.UserId] = { coins = e.coins + coins, xp = e.xp, levelUp = e.levelUp }
+					total += coins
+					table.insert(paid, stage)
+					break
+				end
+			end
+		end
+	end
+	return total, paid
+end
+
+-- Cambiar cuántos cartones juegas vale al momento: a mitad de partida se quitan o vuelven los de tu montón.
+Economy.setCardsHandler(function(player: Player, count: number)
+	local lobby = lobbyOf(player)
+	local g = lobby and lobby.game
+	local pile = g and g.piles[player.UserId]
+	if pile and #g.cards[player.UserId] ~= count then
+		g.cards[player.UserId] = table.move(pile, 1, count, 1, {})
+		deal(lobby, player)
+	end
+end)
 
 -- El cliente avisa con el primer número que marca en cada partida (gameId = su id): ya juega y la cobrará.
 Remotes.Marked.OnServerEvent:Connect(function(player: Player, gameId: any)
@@ -528,7 +583,7 @@ for _, player in Players:GetPlayers() do
 end
 Players.PlayerRemoving:Connect(function(player)
 	leave(player)
-	lastClaim[player], lastVote[player], joining[player], lastReact[player] = nil, nil, nil, nil
+	lastClaim[player], lastVote[player], joining[player], lastReact[player], lastLate[player] = nil, nil, nil, nil, nil
 end)
 
 for _, lobby in lobbies do

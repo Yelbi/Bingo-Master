@@ -107,6 +107,11 @@ local function publish(player: Player)
 	end
 	if player.Parent then -- quien ya se fue (se está guardando su salida) no tiene a quién mandárselo
 		Remotes.Profile:FireClient(player, HttpService:JSONEncode(view)) -- los demás no lo necesitan ni lo reciben
+		-- la lista de jugadores de Roblox: los cartones llenos ganados (Ranking.server los guarda para amigos y global)
+		local board = player:FindFirstChild("leaderstats") or Instance.new("Folder")
+		local bingos = board:FindFirstChild("Bingos") or Instance.new("IntValue")
+		bingos.Name, bingos.Value, bingos.Parent = "Bingos", s.data.stats.wins, board
+		board.Name, board.Parent = "leaderstats", player
 	end
 	player:SetAttribute("Pet", s.data.equipped.pet) -- todos los clientes dibujan la mascota de cada jugador (Pets.client)
 	player:SetAttribute("Title", s.data.equipped.title) -- y su título bajo el nombre (Titles.client)

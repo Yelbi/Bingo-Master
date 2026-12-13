@@ -14,7 +14,8 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
--- La lista de jugadores y la mochila de Roblox tapan la barra y aquí no se usan.
+-- La mochila de Roblox aquí no se usa. La lista de jugadores (con «Bingos» y las pestañas de amigos y global, ver
+-- Ranking.server) solo sale con esta barra y sin el menú ni ventanas abiertas: taparía los cartones o la ×.
 for _, kind in { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Backpack } do
 	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, false)
 end
@@ -169,9 +170,22 @@ task.spawn(function()
 	local hud = playerGui:WaitForChild("Hud")
 	local function refresh()
 		gui.Enabled = not (hud.Enabled and hud:GetAttribute("Expanded") == true)
+		local covered = false
+		for _, g in playerGui:GetChildren() do
+			covered = covered or (g:IsA("ScreenGui") and g.Enabled and (g.Name == "Menu" or g:GetAttribute("Window") == true))
+		end
+		pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.PlayerList, gui.Enabled and not covered)
 	end
 	hud:GetAttributeChangedSignal("Expanded"):Connect(refresh)
-	hud:GetPropertyChangedSignal("Enabled"):Connect(refresh)
+	local function watch(g: Instance)
+		if g:IsA("ScreenGui") and g ~= gui then -- el menú y las ventanas (atributo Window, que llega después)
+			g:GetPropertyChangedSignal("Enabled"):Connect(refresh)
+		end
+	end
+	playerGui.ChildAdded:Connect(watch)
+	for _, g in playerGui:GetChildren() do
+		watch(g)
+	end
 	refresh()
 end)
 

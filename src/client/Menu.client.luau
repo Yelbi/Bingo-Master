@@ -1,8 +1,9 @@
 -- Menú de inicio: se muestra al entrar y desde el botón LOBBIES del HUD.
 -- Elegir un lobby lleva al jugador allí, con una cortina que tapa el viaje. Cada lobby de modo tiene su propio
 -- mapa; en todos se juega desde que llegas (sentarse en las mesas es opcional).
--- Arriba el logo; en el centro el lobby principal y los cuatro modos, cada uno con un cartoncito de muestra;
--- abajo, tienda, misiones, ranking, ajustes e invitar amigos.
+-- Arriba el logo; en el centro el lobby principal y los cuatro modos, cada uno con un cartoncito de muestra (con los
+-- lobbies de modo cerrados, Bingo.MODE_LOBBIES, solo el principal, más ancho y centrado); abajo, tienda, misiones,
+-- ranking, ajustes e invitar amigos.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,6 +40,8 @@ local BIG_W = math.floor(CONTENT * (if compact then 0.38 else 0.4))
 local SMALL_W = (CONTENT - BIG_W - 2 * GAP) // 2
 local SMALL_H = (CARDS_H - GAP) // 2
 local DOCK_Y = CARDS_Y + CARDS_H + (if compact then 12 else 20)
+local SINGLE = not Bingo.MODE_LOBBIES -- solo se juega en el principal: su tarjeta sola, sin RECOMENDADO
+local SINGLE_W = if compact then math.floor(CONTENT * 0.62) else 600
 local LETTERS = {
 	Color3.fromHex("#2FB8FF"), Color3.fromHex("#FF2E88"), Color3.fromHex("#DFE4FF"),
 	Color3.fromHex("#B6FF3B"), Color3.fromHex("#FFC53D"),
@@ -121,7 +124,7 @@ local logo = Logo.new(root, LOGO_SCALE)
 logo.AnchorPoint = Vector2.new(0.5, 0)
 logo.Position = UDim2.fromOffset(W / 2, LOGO_Y)
 local tagline = Ui.label({
-	Text = "ELIGE DÓNDE QUIERES JUGAR", TextSize = if compact then 15 else 19, TextColor3 = C.sub,
+	Text = if SINGLE then "PULSA JUGAR PARA EMPEZAR" else "ELIGE DÓNDE QUIERES JUGAR", TextSize = if compact then 15 else 19, TextColor3 = C.sub,
 	AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(W / 2, TAGLINE_Y), Size = UDim2.fromOffset(700, 26), Parent = root,
 })
 -- dos rayitas a los lados del lema
@@ -268,7 +271,7 @@ local function lobbyCard(info, x: number, y: number, w: number, h: number, big: 
 		BackgroundTransparency = 0, BackgroundColor3 = C.lime, AnchorPoint = Vector2.new(1, 0),
 		Position = if big then UDim2.new(1, -16, 0, y0 + 2) else UDim2.new(1, -12 - turboW - 8, 0, y0),
 		Size = if big then UDim2.fromOffset(if compact then 104 else 122, if compact then 22 else 26) else UDim2.fromOffset(if compact then 92 else 104, if compact then 18 else 20),
-		Visible = big, Parent = card,
+		Visible = big and not SINGLE, Parent = card,
 	}, { Ui.round() })
 	if big then
 		-- los cuatro modos en arco alrededor de una bola sorpresa
@@ -350,15 +353,22 @@ local function lobbyCard(info, x: number, y: number, w: number, h: number, big: 
 	end)
 end
 
--- Principal grande a la izquierda; los modos en una cuadrícula de 2×2.
-lobbyCard(Bingo.LOBBIES[1], X0, CARDS_Y, BIG_W, CARDS_H, true)
-for i = 2, #Bingo.LOBBIES do
-	local k = i - 2
-	lobbyCard(Bingo.LOBBIES[i], X0 + BIG_W + GAP + (k % 2) * (SMALL_W + GAP), CARDS_Y + (k // 2) * (SMALL_H + GAP), SMALL_W, SMALL_H, false)
+-- Principal grande a la izquierda; los modos en una cuadrícula de 2×2 (o el principal solo, en el centro).
+if SINGLE then
+	lobbyCard(Bingo.LOBBIES[1], (W - SINGLE_W) // 2, CARDS_Y, SINGLE_W, CARDS_H, true)
+else
+	lobbyCard(Bingo.LOBBIES[1], X0, CARDS_Y, BIG_W, CARDS_H, true)
+	for i = 2, #Bingo.LOBBIES do
+		local k = i - 2
+		lobbyCard(Bingo.LOBBIES[i], X0 + BIG_W + GAP + (k % 2) * (SMALL_W + GAP), CARDS_Y + (k // 2) * (SMALL_H + GAP), SMALL_W, SMALL_H, false)
+	end
 end
 
 -- RECOMENDADO va al lobby con más gente: con pocos jugadores, mejor todos juntos. Sin nadie (o empate), el principal.
 local function refreshRecommended()
+	if SINGLE then
+		return
+	end
 	local best, bestN = Bingo.LOBBIES[1].key, 0
 	for _, info in Bingo.LOBBIES do
 		local n = state:WaitForChild(info.key):GetAttribute("Players") or 0

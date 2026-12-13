@@ -10,6 +10,8 @@ Catalog.STAGE_COINS = { 25, 50, 100 } -- por ganar la etapa 1, 2 y 3
 Catalog.STAGE_XP = { 20, 35, 60 }
 Catalog.PLAY_COINS = 10 -- por jugar una partida hasta el final
 Catalog.PLAY_XP = 15
+-- Premio de consolación: completar la etapa 1 o 2 cuando ya la ganó otro (una vez cada una por partida)
+Catalog.LATE_COINS = { 10, 20 }
 -- Subir de nivel: monedas (levelCoins) y LEVEL_GEMS cada vez; cada LEVEL_EVERY niveles hasta LEVEL_TOP, un objeto de
 -- nivel (ITEMS con level); después, LEVEL_EXTRA_GEMS más cada LEVEL_EVERY niveles. Ver Catalog.levelReward.
 Catalog.LEVEL_EVERY = 5

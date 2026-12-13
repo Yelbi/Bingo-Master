@@ -14,6 +14,9 @@
         "Claim": {
           "$className": "RemoteFunction"
         },
+        "LateClaim": {
+          "$className": "RemoteFunction"
+        },
         "UseHint": {
           "$className": "RemoteFunction"
         },

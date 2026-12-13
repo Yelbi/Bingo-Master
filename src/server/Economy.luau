@@ -484,6 +484,12 @@ function Economy.equip(player: Player, id: string, kind: string?): (boolean, str
 	return ok, if ok then nil else "Todavía no lo tienes"
 end
 
+-- Lobbies lo pone: con los cartones cambiados a mitad de partida, los de la partida cambian al momento.
+local cardsHandler: ((Player, number) -> ())? = nil
+function Economy.setCardsHandler(fn: (Player, number) -> ())
+	cardsHandler = fn
+end
+
 function Economy.saveSettings(player: Player, s: any)
 	if typeof(s) ~= "table" then
 		return
@@ -491,11 +497,13 @@ function Economy.saveSettings(player: Player, s: any)
 	local function volume(v, old)
 		return if typeof(v) == "number" and v == v then math.clamp(v, 0, 1) else old
 	end
+	local cards = nil
 	Profiles.update(player, function(d)
 		d.settings.music = volume(s.music, d.settings.music)
 		d.settings.sfx = volume(s.sfx, d.settings.sfx)
 		if typeof(s.cards) == "number" and s.cards == s.cards then
-			d.settings.cards = math.clamp(math.floor(s.cards), 1, Bingo.MAX_CARDS)
+			cards = math.clamp(math.floor(s.cards), 1, Bingo.MAX_CARDS)
+			d.settings.cards = cards
 		end
 		if typeof(s.calm) == "boolean" then
 			d.settings.calm = s.calm
@@ -504,6 +512,9 @@ function Economy.saveSettings(player: Player, s: any)
 			d.settings.voice = s.voice
 		end
 	end)
+	if cards and cardsHandler then
+		cardsHandler(player, cards)
+	end
 end
 
 -- Cartones con los que juega en cada partida (los elige él, gratis).

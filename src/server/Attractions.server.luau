@@ -1,7 +1,7 @@
 -- Lo que se usa en la plaza (lo construye World.luau): subir a la noria, al teleférico y a la barca con el botón
--- de la parada (y bajar al llegar), los asientos VIP y el trono, las bolas doradas escondidas, los balones y el
--- marcador del campo, los viajes de la ventana LOBBIES, el regalo diario, la fuente de los deseos, el cartón
--- gigante, el podio de la semana y la guerra de bolas de nieve.
+-- de la parada (y bajar al llegar), montar en el tiovivo, los asientos VIP y el trono, las bolas doradas
+-- escondidas, los balones y el marcador del campo, los viajes de la ventana LOBBIES, el regalo diario, la fuente
+-- de los deseos, el cartón gigante, el podio de la semana y la guerra de bolas de nieve.
 -- Las cabinas solo se mueven en los clientes, con la hora del servidor (Rides.luau): aquí se hacen las mismas
 -- cuentas para saber cuál está en la parada. Botones, carteles y rebotes de cada jugador: Attractions.client.luau.
 
@@ -49,15 +49,25 @@ for _, m in CollectionService:GetTagged("RideCar") do
 	table.insert(cars[name], { model = m, ride = Rides.read(m), seats = seats })
 end
 
--- Sube al jugador a la cabina con sitio que está en la parada (en la noria, la más cercana a la de abajo).
+-- El humanoide y la raíz de quien pulsa el botón de una parada, si puede subir: sin pulsar dos veces en un
+-- segundo, de pie y cerca de la parada.
 local lastBoard: { [Player]: number } = {}
-local function board(player: Player, box: BasePart)
+local function boarding(player: Player, box: BasePart): (Humanoid?, BasePart?)
 	if os.clock() - (lastBoard[player] or 0) < 1 then
-		return
+		return nil, nil
 	end
 	lastBoard[player] = os.clock()
 	local humanoid, root = body(player)
 	if not humanoid or not root or humanoid.SeatPart or (root.Position - box.Position).Magnitude > 18 then
+		return nil, nil
+	end
+	return humanoid, root
+end
+
+-- Sube al jugador a la cabina con sitio que está en la parada (en la noria, la más cercana a la de abajo).
+local function board(player: Player, box: BasePart)
+	local humanoid = boarding(player, box)
+	if not humanoid then
 		return
 	end
 	local stop, t = box:GetAttribute("Stop"), Rides.now()
@@ -97,6 +107,41 @@ for _, box in CollectionService:GetTagged("RideStop") do
 	if prompt then
 		prompt.Triggered:Connect(function(player)
 			board(player, box)
+		end)
+	end
+end
+
+-- El tiovivo gira en cada cliente con la hora del servidor (Ambient, etiqueta Spin); aquí no se mueve. El botón de
+-- sus postes sienta al jugador en el caballito libre que, en ese momento, le queda más cerca.
+local function mount(player: Player, box: BasePart)
+	local humanoid, root = boarding(player, box)
+	if not humanoid or not root then
+		return
+	end
+	local pick: Seat?, closest = nil, math.huge
+	for _, m in CollectionService:GetTagged("Carousel") do
+		local base = m:GetPivot()
+		local turn = base * CFrame.fromAxisAngle(m:GetAttribute("Axis"), Rides.turn(m:GetAttribute("Speed"), Rides.now())) * base:Inverse()
+		for _, seat in m:GetDescendants() do
+			if seat:IsA("Seat") and not seat.Occupant then
+				local d = ((turn * seat.CFrame).Position - root.Position).Magnitude
+				if d < closest then
+					pick, closest = seat, d
+				end
+			end
+		end
+	end
+	if pick then
+		pick:Sit(humanoid)
+	else
+		notify(player, "Va lleno: espera a que se baje alguien")
+	end
+end
+for _, box in CollectionService:GetTagged("CarouselStop") do
+	local prompt = box:FindFirstChildOfClass("ProximityPrompt")
+	if prompt then
+		prompt.Triggered:Connect(function(player)
+			mount(player, box)
 		end)
 	end
 end
@@ -441,17 +486,21 @@ end
 
 -- ── Cartón gigante ──
 -- 5×5 casillas en el suelo (etiqueta CardTile, con Row y Col) con números de bingo por columna (B 1-15 … O 61-75)
--- y el centro libre. Pisar una la marca; con una línea (fila, columna o diagonal) se celebra y sale otro cartón. Si
--- nadie pisa en un minuto, se limpia solo.
-local TILE, MARKED, LINE = Color3.fromHex("#FFF6E6"), Color3.fromHex("#FFC53D"), Color3.fromHex("#FF7A9C")
+-- y el centro libre. Mientras hay alguien cerca, cada CALL_EVERY s sale una casilla al azar, que se pone azul, y solo
+-- las que salieron se marcan al pisarlas: no es una cuadrícula para dibujar (eso haría el juego 16+ en la
+-- clasificación de contenido). Con una línea (fila, columna o diagonal) se celebra y sale otro cartón; si nadie marca
+-- en un minuto, también.
+local TILE, CALLED, MARKED, LINE = Color3.fromHex("#FFF6E6"), Color3.fromHex("#8FD3FF"), Color3.fromHex("#FFC53D"), Color3.fromHex("#FF7A9C")
+local CALL_EVERY, CALL_NEAR = 3, 45
 local tiles: { [number]: BasePart } = {}
 for _, t in CollectionService:GetTagged("CardTile") do
 	tiles[t:GetAttribute("Row") * 10 + t:GetAttribute("Col")] = t
 end
 local marked: { [number]: boolean } = {}
+local called: { [number]: boolean } = {}
 local lastStep, celebrating, cardRng = os.clock(), false, Random.new()
 local function deal()
-	marked = { [33] = true }
+	marked, called, lastStep = { [33] = true }, {}, os.clock()
 	for col = 1, 5 do
 		local pool = {}
 		for n = (col - 1) * 15 + 1, col * 15 do
@@ -496,7 +545,7 @@ if next(tiles) then
 	deal()
 	for key, t in tiles do
 		t.Touched:Connect(function(hit)
-			if celebrating or marked[key] then
+			if celebrating or marked[key] or not called[key] then
 				return
 			end
 			local model = hit:FindFirstAncestorOfClass("Model")
@@ -519,14 +568,31 @@ if next(tiles) then
 			end
 		end)
 	end
+	local center, count = Vector3.zero, 0
+	for _, t in tiles do
+		center, count = center + t.Position, count + 1
+	end
+	center /= count
 	task.spawn(function()
 		while true do
-			task.wait(10)
-			local count = 0
-			for _ in marked do
-				count += 1
+			task.wait(CALL_EVERY)
+			local near = false
+			for _, player in Players:GetPlayers() do
+				local _, root = body(player)
+				near = near or (root ~= nil and (root.Position - center).Magnitude < CALL_NEAR)
 			end
-			if not celebrating and count > 1 and os.clock() - lastStep > 60 then
+			local pool = {}
+			for key in tiles do
+				if not marked[key] and not called[key] then
+					table.insert(pool, key)
+				end
+			end
+			if not celebrating and near and #pool > 0 then
+				local key = pool[cardRng:NextInteger(1, #pool)]
+				called[key] = true
+				tiles[key].Color = CALLED
+			end
+			if not celebrating and next(called) and os.clock() - lastStep > 60 then
 				deal()
 			end
 		end

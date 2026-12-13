@@ -3,7 +3,8 @@
 --   Tumbler   el bombo de cada lobby: gira despacio y se acelera un momento cuando sale una bola (atributo Lobby)
 --   Twinkle   las bombillas, que se encienden en ola (atributo Index)
 --   Spin      noria y tiovivo: el modelo gira sobre su eje (atributos Axis, en el espacio del pivote, y Speed; con
---             Clock = "server", con la hora del servidor, a la par que las cabinas)
+--             Clock = "server", con la hora del servidor: a la par que las cabinas, y quien va montado en un caballito
+--             del tiovivo, soldado a su asiento, va con él)
 --   RideCar   cabinas de noria, teleférico y barca: van donde diga Rides.luau con la hora del servidor (quien va
 --             sentado, soldado al asiento, va con ellas)
 --   Swing     los columpios del parque: se mecen un poco solos y más con alguien sentado

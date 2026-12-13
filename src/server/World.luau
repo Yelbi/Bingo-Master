@@ -17,7 +17,7 @@
 -- Se construye al arrancar el servidor, así vive en el repo. Las pantallas (partes con el atributo Screen) las
 -- dibuja cada cliente en Screens.client.luau; lo que se mueve, brilla o suena (etiquetas Bob, Tumbler, Twinkle,
 -- Spin, RideCar, Swing, Orbit, Fountain, LogoSign, Confetti y Ambience) lo anima Ambient.client.luau; lo que se usa
--- (RideStop, VipSeat, GoldenBall, KickBall, Goal, Scoreboard, Trampoline, DailyGift, PhotoBooth, Wish, SnowPile,
+-- (RideStop, CarouselStop, VipSeat, GoldenBall, KickBall, Goal, Scoreboard, Trampoline, DailyGift, PhotoBooth, Wish, SnowPile,
 -- Podium, CardTile, Telescope y MazeGoal), Attractions.server.luau y Attractions.client.luau.
 -- En Navidad (Catalog.christmas) la plaza lleva adornos (ver «Navidad en la plaza») y, en cada cliente, nieve.
 
@@ -1155,24 +1155,30 @@ local function ferrisWheel(g: Vector3, look: Vector3, accent: Color3, R: number,
 end
 
 -- Tiovivo: plataforma con caballitos en sus barras, columna central y techo de rayas con bombillas; todo gira
--- (etiqueta Spin). La base de piedra no se mueve.
-local function carousel(g: Vector3, accent: Color3)
-	cyl(g, 31, 1, STONE_DARK, M.Concrete)
+-- (etiqueta Spin). La base de piedra no se mueve. El del parque (`rideable`) es más grande, con dos coronas de
+-- caballitos con su asiento: gira con la hora del servidor, así quien va montado va en el mismo caballito en todas
+-- las pantallas, y alrededor tiene cuatro postes con el botón para montar (Attractions.server.luau).
+local function carousel(g: Vector3, accent: Color3, rideable: boolean?)
+	local S = if rideable then 1.45 else 1 -- tamaño de la estructura (los caballitos van a la altura de siempre)
+	local HS = if rideable then 1.3 else 1 -- tamaño de los caballitos
+	local R, ROOF = 14 * S, 12.8 * S -- radio de la plataforma y altura del techo sobre ella
+	cyl(g, (R + 1.5) * 2, 1, STONE_DARK, M.Concrete)
 	local m = Instance.new("Model")
 	m.Name = "Tiovivo"
 	local base = g + Vector3.new(0, 1, 0)
 	local pivot = part({ Name = "Eje", Size = Vector3.one, CFrame = CFrame.new(base), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Parent = m })
-	cyl(base, 28, 0.8, WOOD_LIGHT, M.WoodPlanks, { Parent = m })
-	cyl(base + Vector3.new(0, 0.8, 0), 4, 12, CREAM, M.Marble, { Parent = m })
-	cyl(base + Vector3.new(0, 8.4, 0), 4.6, 2.2, GOLD, M.Metal, { Parent = m })
-	cyl(base + Vector3.new(0, 12.8, 0), 30, 0.7, accent, M.Fabric, { Parent = m })
+	cyl(base, R * 2, 0.8, WOOD_LIGHT, M.WoodPlanks, { Parent = m })
+	cyl(base + Vector3.new(0, 0.8, 0), 4 * S, ROOF - 0.8, CREAM, M.Marble, { Parent = m })
+	cyl(base + Vector3.new(0, ROOF - 4.4 * S, 0), 4.6 * S, 2.2 * S, GOLD, M.Metal, { Parent = m })
+	cyl(base + Vector3.new(0, ROOF, 0), (R + 1) * 2, 0.7, accent, M.Fabric, { Parent = m })
 	for k = 0, 4 do
-		cyl(base + Vector3.new(0, 13.5 + k * 0.85, 0), 28 - k * 5.4, 0.85, if k % 2 == 0 then RED else CREAM, M.Fabric, { Parent = m })
+		cyl(base + Vector3.new(0, ROOF + 0.7 + k * 0.85 * S, 0), (28 - k * 5.4) * S, 0.85 * S, if k % 2 == 0 then RED else CREAM, M.Fabric, { Parent = m })
 	end
-	sphere(base + Vector3.new(0, 18.4, 0), 1.6, GOLD, M.Metal, { Parent = m })
-	for k = 1, 24 do
-		local a = k / 24 * 2 * math.pi
-		local rim = base + Vector3.new(math.cos(a) * 14.6, 12.3, math.sin(a) * 14.6)
+	sphere(base + Vector3.new(0, ROOF + 0.7 + 4.9 * S, 0), 1.6 * S, GOLD, M.Metal, { Parent = m })
+	local rimCount = math.round(12 * S) * 2
+	for k = 1, rimCount do
+		local a = k / rimCount * 2 * math.pi
+		local rim = base + Vector3.new(math.cos(a) * (R + 0.6), ROOF - 0.5, math.sin(a) * (R + 0.6))
 		if k % 2 == 0 then
 			sphere(rim, 1, CREAM, M.Fabric, { Parent = m, CanCollide = false })
 		else
@@ -1180,18 +1186,27 @@ local function carousel(g: Vector3, accent: Color3)
 		end
 	end
 	local COATS = { CREAM, Color3.fromHex("#F6C3D5"), Color3.fromHex("#BFE3F7"), Color3.fromHex("#FFE3A3") }
-	for k = 1, 10 do
-		local a = k / 10 * 2 * math.pi
-		local at = base + Vector3.new(math.cos(a) * 10, 0.8, math.sin(a) * 10)
-		cyl(at, 0.35, 12, BRASS, M.Metal, { Parent = m })
-		local ahead = Vector3.new(-math.sin(a), 0, math.cos(a)) -- hacia donde avanza al girar
-		local f = CFrame.lookAt(at, at + ahead) + Vector3.new(0, if k % 2 == 0 then 3.4 else 4.2, 0)
-		local coat = COATS[k % #COATS + 1]
-		piece(f, Vector3.new(1.3, 1.5, 3.4), CFrame.new(), coat, nil, { Parent = m })
-		piece(f, Vector3.new(1, 2.2, 1.1), CFrame.new(0, 1.2, -1.7) * CFrame.Angles(math.rad(-25), 0, 0), coat, nil, { Parent = m })
-		piece(f, Vector3.new(1.4, 0.35, 1.3), CFrame.new(0, 0.85, 0.1), RED, M.Fabric, { Parent = m })
-		for _, z in { -1.2, 1.2 } do
-			piece(f, Vector3.new(1, 1.7, 0.35), CFrame.new(0, -1.4, z) * CFrame.Angles(math.rad(z * 12), 0, 0), coat, nil, { Parent = m })
+	-- coronas de caballitos {radio, cuántos}: la de dentro, desplazada medio hueco
+	local rings = if rideable then { { 15.5, 12 }, { 9.5, 8 } } else { { 10, 10 } }
+	local n = 0
+	for r, ring in rings do
+		for k = 1, ring[2] do
+			n += 1
+			local a = (k + (r - 1) * 0.5) / ring[2] * 2 * math.pi
+			local at = base + Vector3.new(math.cos(a) * ring[1], 0.8, math.sin(a) * ring[1])
+			local ahead = Vector3.new(-math.sin(a), 0, math.cos(a)) -- hacia donde avanza al girar
+			cyl(at + ahead * (0.9 * HS), 0.35, ROOF - 0.8, BRASS, M.Metal, { Parent = m }) -- la barra, delante de la silla
+			local f = CFrame.lookAt(at, at + ahead) + Vector3.new(0, if n % 2 == 0 then 3.4 else 4.2, 0)
+			local coat = COATS[n % #COATS + 1]
+			piece(f, Vector3.new(1.3, 1.5, 3.4) * HS, CFrame.new(), coat, nil, { Parent = m })
+			piece(f, Vector3.new(1, 2.2, 1.1) * HS, CFrame.new(0, 1.2 * HS, -1.7 * HS) * CFrame.Angles(math.rad(-25), 0, 0), coat, nil, { Parent = m })
+			piece(f, Vector3.new(1.4, 0.35, 1.3) * HS, CFrame.new(0, 0.85 * HS, 0.1 * HS), RED, M.Fabric, { Parent = m })
+			for _, z in { -1.2, 1.2 } do
+				piece(f, Vector3.new(1, 1.7, 0.35) * HS, CFrame.new(0, -1.4 * HS, z * HS) * CFrame.Angles(math.rad(z * 12), 0, 0), coat, nil, { Parent = m })
+			end
+			if rideable then
+				rideSeat(f * CFrame.new(0, 1.025 * HS + 0.1, 0.1 * HS), m) -- sobre la silla
+			end
 		end
 	end
 	m.PrimaryPart = pivot
@@ -1199,6 +1214,20 @@ local function carousel(g: Vector3, accent: Color3)
 	m:SetAttribute("Axis", Vector3.yAxis)
 	m:SetAttribute("Speed", -0.35) -- negativo: avanza hacia donde miran los caballitos
 	m:AddTag("Spin")
+	if rideable then
+		m:SetAttribute("Clock", "server")
+		m:SetAttribute("ExitRadius", R + 4) -- al bajar, al suelo de fuera de la base (Attractions.client.luau)
+		m:AddTag("Carousel")
+		for k = 0, 3 do
+			local a = math.rad(45 + k * 90)
+			local at = g + Vector3.new(math.cos(a), 0, math.sin(a)) * (R + 6)
+			local f = CFrame.lookAt(at, Vector3.new(g.X, at.Y, g.Z))
+			piece(f, Vector3.new(0.5, 4, 0.5), CFrame.new(0, 2, 0), BRASS, M.Metal)
+			local box = piece(f, Vector3.new(1.8, 1.3, 1.1), CFrame.new(0, 4.6, 0), RED)
+			prompt(box, "Montar", "Tiovivo", 12)
+			box:AddTag("CarouselStop")
+		end
+	end
 	m.Parent = folder
 end
 
@@ -1860,7 +1889,7 @@ local PEAK = Vector3.new(330, 0, -330)
 local PEAK_H, PEAK_R, PEAK_TOP = 200, 230, 60 -- alto, radio de la falda y de la meseta de la cima
 local CAVE = Vector3.new(-340, 0, -300)
 local LAKE = Vector3.new(-340, 0, 330)
-local LAKE_R = 135
+local LAKE_R, ISLAND_R = 170, 50 -- radios del lago y de su isla (la arena; la hierba, 16 menos: deja playa para las tumbonas)
 local SALON = Vector3.new(190, 0, 0)
 local FIELD = Vector3.new(40, 0, 250)
 local CABLE_BASE = Vector3.new(118, 0, -150)
@@ -1910,32 +1939,63 @@ local function signpost(at: Vector3, boards: { { any } })
 	end
 end
 
--- Silla VIP de terciopelo con respaldo alto y patas doradas, mirando a `toward`.
+-- Butaca VIP mirando a `toward`: terciopelo capitoné con botones dorados, brazos acolchados con remate dorado,
+-- respaldo alto con marco y bola dorados y patas doradas. Mide unos 6 de ancho: entre los brazos cabe un avatar con
+-- los suyos (las sillas de antes medían 2,4 y se quedaban estrechas).
+local SEAT_FRONT = 1.65 -- del centro de la butaca a su borde delantero
 local function vipChair(at: Vector3, toward: Vector3)
 	local f = CFrame.lookAt(at, Vector3.new(toward.X, at.Y, toward.Z)) -- -Z: hacia la mesa
-	for _, x in { -0.9, 0.9 } do
-		for _, z in { -0.9, 0.9 } do
-			piece(f, Vector3.new(0.3, 1.8, 0.3), CFrame.new(x, 0.9, z), GOLD, M.Metal)
+	local soft = VELVET:Lerp(Color3.new(1, 1, 1), 0.12) -- el cojín y el capitoné, un poco más claros
+	for _, x in { -2.3, 2.3 } do
+		for _, z in { -1.3, 1.4 } do
+			piece(f, Vector3.new(0.5, 0.95, 0.5), CFrame.new(x, 0.475, z), GOLD, M.Metal)
 		end
 	end
-	piece(f, Vector3.new(2.4, 0.5, 2.4), CFrame.new(0, 2.05, 0), VELVET, M.Fabric)
-	piece(f, Vector3.new(2.4, 3.6, 0.4), CFrame.new(0, 4.1, 1.1), VELVET, M.Fabric)
-	piece(f, Vector3.new(2.7, 0.35, 0.55), CFrame.new(0, 6.05, 1.1), GOLD, M.Metal)
-	vipSeat((f * CFrame.new(0, 2.3, 0)).Position, Vector3.new(toward.X, at.Y + 2.3, toward.Z))
+	piece(f, Vector3.new(5.7, 0.2, 3.5), CFrame.new(0, 1.05, 0.1), GOLD, M.Metal)
+	piece(f, Vector3.new(5.6, 1, 3.4), CFrame.new(0, 1.65, 0.1), VELVET, M.Fabric)
+	piece(f, Vector3.new(4.3, 0.45, 3.3), CFrame.new(0, 2.375, 0), soft, M.Fabric)
+	for _, s in { -1, 1 } do
+		piece(f, Vector3.new(0.75, 1.3, 3.3), CFrame.new(s * 2.5, 2.8, 0.15), VELVET, M.Fabric)
+		piece(f, Vector3.new(0.9, 0.2, 3.4), CFrame.new(s * 2.5, 3.5, 0.15), GOLD, M.Metal)
+		sphere((f * CFrame.new(s * 2.5, 3.55, -1.55)).Position, 0.6, GOLD, M.Metal)
+		piece(f, Vector3.new(0.35, 4.6, 0.85), CFrame.new(s * 2.9, 4.45, 1.55), GOLD, M.Metal)
+	end
+	piece(f, Vector3.new(5.5, 4.3, 0.7), CFrame.new(0, 4.3, 1.55), VELVET, M.Fabric)
+	piece(f, Vector3.new(4.1, 3.3, 0.3), CFrame.new(0, 4.4, 1.1), soft, M.Fabric)
+	for _, x in { -1, 1 } do
+		for _, y in { 3.7, 5.1 } do
+			sphere((f * CFrame.new(x, y, 0.95)).Position, 0.28, GOLD, M.Metal)
+		end
+	end
+	piece(f, Vector3.new(6.15, 0.5, 0.9), CFrame.new(0, 6.7, 1.55), GOLD, M.Metal)
+	sphere((f * CFrame.new(0, 7.35, 1.55)).Position, 0.9, GOLD, M.Metal)
+	vipSeat((f * CFrame.new(0, 2.6, 0.15)).Position, Vector3.new(toward.X, at.Y + 2.6, toward.Z))
 end
 
--- Mesa VIP redonda con mantel y una vela, y `chairs` sillas VIP alrededor.
+-- Mesa VIP redonda: pie dorado, mantel con ribete dorado y un candelabro de tres velas, y `chairs` butacas VIP
+-- alrededor.
+local VIP_TABLE_R = 5.2 -- radio del mantel
 local function vipTable(at: Vector3, chairs: number, cloth: Color3)
-	cyl(at, 2.4, 0.3, GOLD, M.Metal)
-	cyl(at, 1, 3, GOLD, M.Metal)
-	cyl(at + Vector3.new(0, 3, 0), 7.4, 0.4, cloth, M.Fabric)
-	cyl(at + Vector3.new(0, 3.4, 0), 0.9, 0.3, GOLD, M.Metal)
-	cyl(at + Vector3.new(0, 3.7, 0), 0.3, 1.5, CREAM)
-	local flame = sphere(at + Vector3.new(0, 5.4, 0), 0.4, Color3.fromHex("#FFE2A0"), M.SmoothPlastic, { CanCollide = false, CastShadow = false })
-	light(flame, Color3.fromRGB(255, 200, 140), 12, 0.6)
+	cyl(at, 3.6, 0.35, GOLD, M.Metal)
+	cyl(at, 1.2, 2.9, GOLD, M.Metal)
+	cyl(at + Vector3.new(0, 1.2, 0), 1.9, 0.5, GOLD, M.Metal)
+	cyl(at + Vector3.new(0, 2.9, 0), VIP_TABLE_R * 2 + 0.4, 0.15, GOLD, M.Metal)
+	cyl(at + Vector3.new(0, 3, 0), VIP_TABLE_R * 2, 0.4, cloth, M.Fabric)
+	local top = at + Vector3.new(0, 3.4, 0)
+	cyl(top, 1.6, 0.25, GOLD, M.Metal)
+	cyl(top, 0.35, 1.9, GOLD, M.Metal)
+	bar(top + Vector3.new(-1.3, 1.9, 0), top + Vector3.new(1.3, 1.9, 0), 0.25, 0.25, GOLD, M.Metal)
+	for _, x in { -1.3, 0, 1.3 } do
+		cyl(top + Vector3.new(x, 2, 0), 0.3, 1.1, CREAM)
+		local flame = sphere(top + Vector3.new(x, 3.3, 0), 0.35, Color3.fromHex("#FFE2A0"), M.SmoothPlastic, { CanCollide = false, CastShadow = false })
+		if x == 0 then
+			light(flame, Color3.fromRGB(255, 200, 140), 12, 0.6)
+		end
+	end
 	for k = 1, chairs do
 		local a = (k - 0.5) / chairs * 2 * math.pi
-		vipChair(at + Vector3.new(math.cos(a) * 5.2, 0, math.sin(a) * 5.2), at)
+		local d = VIP_TABLE_R + SEAT_FRONT - 0.3 -- el borde de la butaca, un poco bajo el mantel: las rodillas, al borde
+		vipChair(at + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d), at)
 	end
 end
 
@@ -2104,8 +2164,9 @@ local function podium(c: Vector3, out: Vector3)
 	end
 end
 
--- Cartón gigante en el suelo: 5×5 casillas que se encienden al pisarlas (Attractions.server.luau, etiqueta
--- CardTile); con una línea, ¡LÍNEA! y otro cartón. Al fondo, las letras B-I-N-G-O, y delante, un cartel que lo explica.
+-- Cartón gigante en el suelo: 5×5 casillas que van saliendo (azules) y se marcan al pisarlas (Attractions.server.luau,
+-- etiqueta CardTile); con una línea, ¡LÍNEA! y otro cartón. Al fondo, las letras B-I-N-G-O, y delante, un cartel que
+-- lo explica.
 local function floorCard(c: Vector3, out: Vector3)
 	local f = CFrame.lookAt(c, c - out) * CFrame.new(0, 0, -1.5) -- -Z: hacia la plaza; el cartón, un poco hacia ella
 	piece(f, Vector3.new(27, 0.2, 33), CFrame.new(0, 0.1, 2.5), NIGHT)
@@ -2127,7 +2188,7 @@ local function floorCard(c: Vector3, out: Vector3)
 		end
 	end
 	local board = piece(f, Vector3.new(12, 2.4, 0.3), CFrame.new(-16.5, 3.4, -10) * CFrame.Angles(0, math.rad(-35), 0), CREAM, M.WoodPlanks)
-	sign(board, Enum.NormalId.Front, "¡PISA LAS CASILLAS Y HAZ LÍNEA!", WOOD_DARK, CREAM)
+	sign(board, Enum.NormalId.Front, "¡PISA LAS CASILLAS AZULES Y HAZ LÍNEA!", WOOD_DARK, CREAM)
 	for _, x in { -5, 5 } do
 		piece(board.CFrame, Vector3.new(0.4, 4.6, 0.4), CFrame.new(x, -1.1, 0.3), WOOD_DARK, M.Wood)
 	end
@@ -2480,9 +2541,9 @@ local function park()
 	end
 	treehouse(PARK + Vector3.new(-62, 0, -40), Vector3.new(1, 0, 0.6).Unit)
 	cafe(PARK + Vector3.new(64, 0, -36), -Vector3.xAxis) -- la terraza cae justo en la rejilla de 4 del terreno
-	-- detrás de la noria, el tiovivo (gira solo); junto al camino, el puesto de palomitas
-	dirtCircle(PARK + Vector3.new(0, 0, -66), 12) -- que la hierba alta no tape la base del tiovivo
-	carousel(PARK + Vector3.new(0, 0, -66), Color3.fromHex("#2FB8FF"))
+	-- detrás de la noria, el tiovivo (se puede montar); junto al camino, el puesto de palomitas
+	dirtCircle(PARK + Vector3.new(0, 0, -62), 18) -- que la hierba alta no tape la base del tiovivo
+	carousel(PARK + Vector3.new(0, 0, -62), Color3.fromHex("#2FB8FF"), true)
 	popcorn(PARK + Vector3.new(24, 0, 48), PARK + Vector3.new(0, 0, 48))
 	-- seto alrededor, con una entrada en cada punto cardinal; al sur, hacia la plaza, el arco del parque
 	hedgeRing(PARK, 95, { 0, 90, 180, 270 }, 18)
@@ -2513,7 +2574,7 @@ local CABLE_LOW, CABLE_HIGH, CABLE_HANG = 3.2, 10, 9.6 -- suelo de la cabina en 
 -- 303 studs de cable en 10 s y 5 s en cada estación para subir: con la espera, de media unos 17 s de estación a
 -- estación (lo peor, 25); andando por el camino de la montaña son 25 s (medido el 12/12 con PathfindingService)
 local CABLE_TRAVEL, CABLE_DWELL = 10, 5
-local BOAT_TRAVEL, BOAT_DWELL = 14, 10
+local BOAT_TRAVEL, BOAT_DWELL = 17, 10 -- 89 studs de muelle a muelle: a unos 5 por segundo, como siempre
 
 -- Pone a un Model los datos de una cabina de ida y vuelta (ver Rides.luau) y lo cuelga del mundo.
 local function shuttle(car: Model, a: CFrame, b: CFrame, travel: number, dwell: number, phase: number, exits: { CFrame }, ride: string, bobAmp: number?)
@@ -2707,9 +2768,9 @@ local function peak()
 		-- el mirador VIP al fondo: el cenador con la mesa, la pantalla de espaldas al precipicio, una barandilla
 		-- por el borde con farolillos y dos bancos mirando a las vistas
 		local hutAt = at(32, 4)
-		local deck = gazebo(hutAt, 8, 8, WOOD_DARK, { SNOW, WOOD_DARK, SNOW })
+		local deck = gazebo(hutAt, 12, 9, WOOD_DARK, { SNOW, WOOD_DARK, SNOW })
 		vipTable(hutAt + Vector3.new(0, deck, 0), 4, Color3.fromHex("#1F4E79"))
-		screenStand(at(44, 4), hutAt, GOLD)
+		screenStand(at(50, 4), hutAt, GOLD)
 		local prev: Vector3? = nil
 		for k = -9, 9 do
 			local a = math.rad(k * 8)
@@ -2813,7 +2874,7 @@ local function cave()
 		k += 1
 		stoneLantern(Vector3.new(CAVE.X + (if k % 2 == 0 then 4.6 else -4.6), 1, z), true)
 	end
-	for i = 1, 6 do
+	for i = 1, 5 do -- (un sexto caería dentro de la sala, contra una butaca VIP)
 		crystal(Vector3.new(CAVE.X + (if i % 2 == 0 then -5.4 else 5.4), 1, arch - 20 - i * 12), CRYSTALS[i % 3 + 1], rng:NextNumber(3, 4.5), i % 2 == 0)
 	end
 	-- la sala: cristales alrededor (menos en la entrada), alfombra, mesa VIP, farolillos y la pantalla al fondo
@@ -2823,12 +2884,12 @@ local function cave()
 			crystal(hall + Vector3.new(math.cos(a) * 23, 1, math.sin(a) * 23), CRYSTALS[n % 3 + 1], rng:NextNumber(5, 8), n % 3 == 0)
 		end
 	end
-	cyl(hall + Vector3.new(0, 1, -2), 17, 0.1, VELVET:Lerp(PLUM, 0.5), M.Fabric)
+	cyl(hall + Vector3.new(0, 1, -2), 24, 0.1, VELVET:Lerp(PLUM, 0.5), M.Fabric)
 	vipTable(hall + Vector3.new(0, 1.1, -2), 4, PLUM)
 	for _, x in { -16, 16 } do
 		stoneLantern(hall + Vector3.new(x, 1, 6), true)
 	end
-	screenStand(hall + Vector3.new(0, 1, -16), hall + Vector3.new(0, 1, 10), GOLD)
+	screenStand(hall + Vector3.new(0, 1, -18.5), hall + Vector3.new(0, 1, 10), GOLD)
 	-- la sala VIP: su cartel colgado a la entrada, cordones de terciopelo alrededor de la mesa (abiertos por delante)
 	-- y una lámpara de cristales colgada del techo
 	local board = part({ Size = Vector3.new(12, 2.2, 0.4), Position = Vector3.new(CAVE.X, 13, hall.Z + 25), Color = NIGHT })
@@ -2839,7 +2900,7 @@ local function cave()
 	local prev: Vector3? = nil
 	for k = 0, 7 do
 		local a = math.rad(112.5 + k * 45)
-		local p = hall + Vector3.new(math.cos(a) * 10, 1, math.sin(a) * 10 - 2)
+		local p = hall + Vector3.new(math.cos(a) * 12.5, 1, math.sin(a) * 12.5 - 2)
 		cyl(p, 0.9, 0.3, BRASS, M.Metal)
 		cyl(p, 0.35, 3, BRASS, M.Metal)
 		sphere(p + Vector3.new(0, 3.2, 0), 0.6, BRASS, M.Metal)
@@ -2959,67 +3020,81 @@ local function lake()
 	terrain:FillCylinder(CFrame.new(LAKE.X, -6, LAKE.Z), 12, LAKE_R, M.Air)
 	terrain:FillCylinder(CFrame.new(LAKE.X, -3, LAKE.Z), 6, LAKE_R, M.Water)
 	terrain:FillCylinder(CFrame.new(LAKE.X, -11, LAKE.Z), 10, LAKE_R, M.Sand)
-	terrain:FillCylinder(CFrame.new(LAKE.X, -5, LAKE.Z), 10, 30, M.Sand) -- la isla
-	terrain:FillCylinder(CFrame.new(LAKE.X, -4.5, LAKE.Z), 10, 23, M.Grass)
-	local shore = LAKE.Z - LAKE_R
+	terrain:FillCylinder(CFrame.new(LAKE.X, -5, LAKE.Z), 10, ISLAND_R, M.Sand) -- la isla
+	terrain:FillCylinder(CFrame.new(LAKE.X, -4.5, LAKE.Z), 10, ISLAND_R - 16, M.Grass)
+	local shore, isle = LAKE.Z - LAKE_R, LAKE.Z - ISLAND_R -- las orillas del lado del muelle: la de la playa y la de la isla
 	pier(LAKE.X, shore - 9, shore + 31)
-	pier(LAKE.X, LAKE.Z - 28, LAKE.Z - 46)
+	pier(LAKE.X, isle + 2, isle - 16)
 	lamp(Vector3.new(LAKE.X + 2.2, FLOOR, shore + 29), true)
 	-- paradas (en medio de cada muelle) y bajadas
 	local stopA = Vector3.new(LAKE.X, FLOOR, shore + 13)
 	rideStop(CFrame.lookAt(stopA, stopA - Vector3.zAxis), "Barca", 1, "Subir", "Barca", true)
-	local stopB = Vector3.new(LAKE.X, FLOOR, LAKE.Z - 31)
+	local stopB = Vector3.new(LAKE.X, FLOOR, isle - 1)
 	rideStop(CFrame.lookAt(stopB, stopB + Vector3.zAxis), "Barca", 2, "Subir", "Barca", true)
 	local exits = {
 		CFrame.lookAt(Vector3.new(LAKE.X, FLOOR + 3, shore + 18), Vector3.new(LAKE.X, FLOOR + 3, shore)),
-		CFrame.lookAt(Vector3.new(LAKE.X, FLOOR + 3, LAKE.Z - 35), Vector3.new(LAKE.X, FLOOR + 3, LAKE.Z)),
+		CFrame.lookAt(Vector3.new(LAKE.X, FLOOR + 3, isle - 5), Vector3.new(LAKE.X, FLOOR + 3, LAKE.Z)),
 	}
-	-- la isla: cenador blanco y dorado con la mesa VIP, pantalla, palmeras y farolillos
+	-- la isla: cenador blanco y dorado con la mesa VIP, pantalla y farolillos, un camino de piedra desde el muelle,
+	-- palmeras alrededor (con cordeles de bombillas hasta el alero) y, en la arena, tumbonas mirando al agua
 	local hutAt = LAKE + Vector3.new(0, 2, 0)
-	local deck = gazebo(hutAt, 8, 8, CREAM, { GOLD, CREAM, GOLD })
+	local deck = gazebo(hutAt, 12, 9, CREAM, { GOLD, CREAM, GOLD })
 	vipTable(hutAt + Vector3.new(0, deck, 0), 4, Color3.fromHex("#2E8C9A"))
-	screenStand(hutAt + Vector3.new(0, 0, 11.5), hutAt, GOLD)
-	for k = 0, 3 do
-		local a = (k + 0.5) / 4 * 2 * math.pi
-		paperLantern(hutAt + Vector3.new(math.cos(a) * 6, 7.6, math.sin(a) * 6), k % 2 == 0)
+	screenStand(hutAt + Vector3.new(0, 0, 18), hutAt, GOLD)
+	for k = 0, 3 do -- entre butaca y butaca: encima de una, tocarían su respaldo
+		local a = k / 4 * 2 * math.pi
+		paperLantern(hutAt + Vector3.new(math.cos(a) * 8, 8.6, math.sin(a) * 8), k % 2 == 0)
 	end
-	for _, o in { Vector3.new(-16, 1.6, 8), Vector3.new(15, 1.6, 11), Vector3.new(13, 1.6, -14), Vector3.new(-14, 1.6, -12) } do
+	trail(Vector3.new(LAKE.X, 0, isle + 6), Vector3.new(LAKE.X, 0, LAKE.Z - 14), 6)
+	for k = 0, 7 do
+		local a = (k + 0.5) / 8 * 2 * math.pi + rng:NextNumber(-0.1, 0.1)
+		local o = Vector3.new(math.cos(a), 0, math.sin(a)) * rng:NextNumber(31, 36) + Vector3.new(0, 1.6, 0)
 		palm(LAKE + o, rng:NextNumber(11, 14))
-		-- un cordel de bombillas del alero del cenador a cada palmera
-		local out = Vector3.new(o.X, 0, o.Z).Unit
-		lights(hutAt + out * 9.5 + Vector3.new(0, 8.4, 0), LAKE + o + Vector3.new(0, 8.6, 0) - out * 0.6, 1)
+		if k % 2 == 0 then -- un cordel de bombillas del alero del cenador a una palmera sí y otra no
+			local out = Vector3.new(o.X, 0, o.Z).Unit
+			lights(hutAt + out * 13.5 + Vector3.new(0, 9.4, 0), LAKE + o + Vector3.new(0, 8.6, 0) - out * 0.6, 1)
+		end
 	end
-	stoneLantern(LAKE + Vector3.new(-6, 2, -14), true)
+	stoneLantern(LAKE + Vector3.new(-5, 2, -36), true)
+	stoneLantern(LAKE + Vector3.new(5, 2, -24), true)
 	-- llegando del muelle: el arco de la isla y dos parterres
-	gateArch(Vector3.new(LAKE.X, 1.6, LAKE.Z - 25), -Vector3.zAxis, "ISLA VIP", 8)
+	gateArch(Vector3.new(LAKE.X, 1.6, isle + 5), -Vector3.zAxis, "ISLA VIP", 8)
 	for _, x in { -8, 8 } do
-		flowerBed(LAKE + Vector3.new(x, 1.8, -19), 5)
+		flowerBed(Vector3.new(LAKE.X + x, 1.8, isle + 11), 5)
 	end
-	ambience(Vector3.new(LAKE.X, 2, shore + 6), 9120572331, 0.4, 110)
+	for i, deg in { -6, 6, 174, 186 } do
+		local dir = Vector3.new(math.cos(math.rad(deg)), 0, math.sin(math.rad(deg)))
+		lounger(LAKE + dir * (ISLAND_R - 13) + Vector3.new(0, 2, 0), dir, FLAGS[i + 1]) -- la arena es llana hasta ISLAND_R - 10
+		if i % 2 == 1 then
+			local b = math.rad(deg + 6)
+			parasol(LAKE + Vector3.new(math.cos(b), 0, math.sin(b)) * (ISLAND_R - 11) + Vector3.new(0, 2, 0), FLAGS[i + 1])
+		end
+	end
+	ambience(Vector3.new(LAKE.X, 2, shore + 6), 9120572331, 0.4, LAKE_R - 25)
 	goldenBall(LAKE + Vector3.new(-12, 2, 15))
 	-- la playa del norte: mesas de picnic y tumbonas con sombrilla, mirando al lago
 	for _, deg in { -62, -118 } do
 		local a = math.rad(deg)
-		local at = LAKE + Vector3.new(math.cos(a), 0, math.sin(a)) * 146
+		local at = LAKE + Vector3.new(math.cos(a), 0, math.sin(a)) * (LAKE_R + 11)
 		picnic(at, LAKE - at)
 	end
 	for i, deg in { -38, -46, -134, -142 } do
 		local a = math.rad(deg)
-		local at = LAKE + Vector3.new(math.cos(a), 0, math.sin(a)) * 145
+		local at = LAKE + Vector3.new(math.cos(a), 0, math.sin(a)) * (LAKE_R + 10)
 		lounger(at, (LAKE - at).Unit, FLAGS[i + 1])
 		if i % 2 == 1 then
 			local b = math.rad(deg - 4)
-			parasol(LAKE + Vector3.new(math.cos(b), 0, math.sin(b)) * 147, FLAGS[i + 1])
+			parasol(LAKE + Vector3.new(math.cos(b), 0, math.sin(b)) * (LAKE_R + 12), FLAGS[i + 1])
 		end
 	end
 	goldenBall(LAKE + Vector3.new(0, 0, LAKE_R + 10)) -- en la playa del otro lado
 	-- las barcas, con la altura del agua medida
 	table.insert(groves, function()
-		local hit = workspace:Raycast(LAKE + Vector3.new(60, 40, 0), Vector3.new(0, -80, 0), groundParams)
+		local hit = workspace:Raycast(LAKE + Vector3.new((LAKE_R + ISLAND_R) / 2, 40, 0), Vector3.new(0, -80, 0), groundParams)
 		local water = if hit and hit.Material == M.Water then hit.Position.Y else -1
 		for lane, s in { -1, 1 } do
 			local aPos = Vector3.new(LAKE.X + s * 6.8, water, shore + 24)
-			local bPos = Vector3.new(LAKE.X + s * 6.8, water, LAKE.Z - 37)
+			local bPos = Vector3.new(LAKE.X + s * 6.8, water, isle - 7)
 			boat(CFrame.lookAt(aPos, bPos), CFrame.lookAt(bPos, bPos + (bPos - aPos)), if lane == 1 then 0 else BOAT_DWELL + BOAT_TRAVEL, exits, if lane == 1 then Color3.fromHex("#2FB8FF") else RED)
 		end
 	end)
@@ -3092,11 +3167,12 @@ local function salon(c: Vector3, facing: Vector3)
 		part({ Size = Vector3.new(0.3, 0.9, 0.3), Position = p - Vector3.new(0, 0.9, 0), Color = GLASS, Material = M.Glass, Transparency = 0.3, CanCollide = false, CastShadow = false })
 	end
 	light(ring, Color3.fromRGB(255, 214, 160), 30, 1.1)
-	-- la mesa larga: siete sillas VIP (tres por lado y la presidencia, de cara a la pantalla)
-	local tableAt = f * CFrame.new(0, floorY, 4)
-	piece(tableAt, Vector3.new(5.6, 3.1, 16), CFrame.new(0, 1.55, 0), Color3.fromHex("#FFFDF7"), M.Fabric)
-	piece(tableAt, Vector3.new(1.4, 0.06, 16), CFrame.new(0, 3.13, 0), GOLD, M.Fabric)
-	for _, z in { -4.5, 4.5 } do
+	-- la mesa larga: siete butacas VIP (tres por lado y la presidencia, de cara a la pantalla), cada una con su hueco
+	local tableAt = f * CFrame.new(0, floorY, 2)
+	local W, L = 7, 20 -- ancho y largo de la mesa
+	piece(tableAt, Vector3.new(W, 3.1, L), CFrame.new(0, 1.55, 0), Color3.fromHex("#FFFDF7"), M.Fabric)
+	piece(tableAt, Vector3.new(1.6, 0.06, L), CFrame.new(0, 3.13, 0), GOLD, M.Fabric)
+	for _, z in { -5, 5 } do
 		local at = (tableAt * CFrame.new(0, 3.1, z)).Position
 		cyl(at, 1, 0.3, GOLD, M.Metal)
 		cyl(at, 0.3, 2.2, GOLD, M.Metal)
@@ -3106,12 +3182,13 @@ local function salon(c: Vector3, facing: Vector3)
 			sphere(candle + Vector3.new(0, 0.15, 0), 0.3, Color3.fromHex("#FFE2A0"), M.SmoothPlastic, { CanCollide = false, CastShadow = false })
 		end
 	end
-	for _, z in { -5, 0, 5 } do
+	local gap = SEAT_FRONT + 0.25 -- del borde de la mesa al centro de cada butaca (la mesa es maciza hasta el suelo)
+	for _, z in { -6.8, 0, 6.8 } do
 		for _, s in { -1, 1 } do
-			vipChair((tableAt * CFrame.new(s * 4.4, 0, z)).Position, (tableAt * CFrame.new(0, 0, z)).Position)
+			vipChair((tableAt * CFrame.new(s * (W / 2 + gap), 0, z)).Position, (tableAt * CFrame.new(0, 0, z)).Position)
 		end
 	end
-	vipChair((tableAt * CFrame.new(0, 0, -9.6)).Position, tableAt.Position)
+	vipChair((tableAt * CFrame.new(0, 0, -L / 2 - gap)).Position, tableAt.Position)
 	screen(f * CFrame.new(0, floorY + 8.6, 15.4), Vector3.new(15.6, 8.78, 0.4), "principal", "Front", GOLD)
 	-- fuera: cordones de terciopelo a los lados de la alfombra, macetas y farolas
 	for _, x in { -3.6, 3.6 } do
@@ -3323,6 +3400,8 @@ end
 
 local PICNIC = Vector3.new(200, 0, 160)
 local MAZE = Vector3.new(-150, 0, 105)
+local MAZE_N, MAZE_CELL = 13, 8 -- casillas por lado y su medida
+local MAZE_HALF = MAZE_N * MAZE_CELL / 2
 local POND = Vector3.new(160, 0, -75)
 local BAND = Vector3.new(-150, 0, -140)
 
@@ -3407,13 +3486,15 @@ local function picnicArea(c: Vector3)
 	zoneSpots.picnic = CFrame.lookAt(c + Vector3.new(-42, 3.5, 0), c + Vector3.new(0, 3.5, 0))
 end
 
--- Laberinto de setos: 7×7 casillas de 8 (el camino sale de su propia semilla: siempre el mismo), entrada al este y,
--- en el centro, una copa dorada. Llegar a ella lo celebra cada cliente (Attractions.client.luau, etiqueta MazeGoal).
--- Los setos miden 8: más de lo que se salta.
+-- Laberinto de setos: 13×13 casillas de 8, entrada al este y, en el centro, una copa dorada. El camino sale de su
+-- propia semilla (siempre el mismo): de las semillas 1 a 4000, la 617 da el más largo de la entrada a la copa, 115
+-- casillas con 13 cruces (el de 7×7 de antes: 18 casillas y 3 cruces). Llegar a la copa lo celebra cada cliente y,
+-- dentro, la cámara no se aleja: desde arriba se vería el camino (Attractions.client.luau, etiqueta MazeGoal). Los
+-- setos miden 10 y, encima, una pared invisible hasta 24: saltando no se sube a ellos.
 local function maze(c: Vector3)
-	local N, CELL, H = 7, 8, 8
-	local half, entrance = N * CELL / 2, 4
-	local mr = Random.new(61)
+	local N, CELL, H = MAZE_N, MAZE_CELL, 10
+	local half, entrance = MAZE_HALF, (MAZE_N + 1) // 2
+	local mr = Random.new(617)
 	local seen, eastOpen, southOpen = {}, {}, {}
 	local function key(i: number, j: number): number
 		return i * 100 + j
@@ -3453,7 +3534,7 @@ local function maze(c: Vector3)
 		-- encima, una pared invisible: saltando no se sube a los setos (medido: sin ella se cruzaban por arriba). La
 		-- cámara no choca con ella por ser transparente; los rayos sí la ven (CanQuery no vale con CanCollide)
 		part({
-			Name = "TopeSeto", Size = Vector3.new(1.6, 16, length), CFrame = cf * CFrame.new(0, H / 2 + 8, 0),
+			Name = "TopeSeto", Size = Vector3.new(1.6, 24 - H, length), CFrame = cf * CFrame.new(0, 12, 0),
 			Transparency = 1, CanTouch = false, CastShadow = false,
 		})
 	end
@@ -3484,7 +3565,9 @@ local function maze(c: Vector3)
 		Name = "Chispas", Texture = SPARKLES, Color = ColorSequence.new(Color3.fromHex("#FFE9A8")), Rate = 2, Lifetime = NumberRange.new(1, 1.6),
 		Speed = NumberRange.new(0.4, 1), Size = NumberSequence.new(0.4, 0), Transparency = NumberSequence.new(0.2, 1), SpreadAngle = Vector2.new(180, 180), LightEmission = 0.3,
 	})
-	part({ Name = "Meta", Size = Vector3.new(6, 7, 6), Position = c + Vector3.new(0, 3.5, 0), Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false }):AddTag("MazeGoal")
+	local goal = part({ Name = "Meta", Size = Vector3.new(6, 7, 6), Position = c + Vector3.new(0, 3.5, 0), Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false })
+	goal:SetAttribute("Half", half) -- hasta dónde llega el laberinto desde la copa (para la cámara de dentro)
+	goal:AddTag("MazeGoal")
 	-- la entrada: su arco, dos farolas y un banco
 	local door = c + Vector3.new(half + 3.5, 0, (entrance - 0.5) * CELL - half)
 	gateArch(door, Vector3.xAxis, "LABERINTO", 6.4)
@@ -3728,7 +3811,7 @@ local function plazaZones()
 	-- sitios sin árboles del bosque (ver el final): {centro, radio}
 	local avoid = {
 		{ Vector3.zero, 100 }, { PARK, 100 }, { PEAK, 205 }, { CAVE, 196 }, { CAVE + Vector3.new(16, 0, 200), 22 },
-		{ LAKE, 165 }, { SALON, 44 }, { FIELD, 82 }, { CABLE_BASE, 28 }, { PICNIC, 50 }, { MAZE, 46 }, { POND, 32 }, { BAND, 32 },
+		{ LAKE, LAKE_R + 30 }, { SALON, 44 }, { FIELD, 82 }, { CABLE_BASE, 28 }, { PICNIC, 50 }, { MAZE, MAZE_HALF * 1.42 + 4 }, { POND, 32 }, { BAND, 32 },
 	}
 	for _, deg in { 45, 135, 225, 315 } do -- los rincones de la plaza
 		table.insert(avoid, { Vector3.new(math.cos(math.rad(deg)), 0, math.sin(math.rad(deg))) * BAY_AT, BAY_R + 4 })
@@ -3753,7 +3836,7 @@ local function plazaZones()
 	trail(Vector3.new(stepsEnd.X, 0, stepsEnd.Z), Vector3.new(CABLE_BASE.X, 0, stepsEnd.Z), 12)
 	trail(Vector3.new(CABLE_BASE.X, 0, POND.Z), Vector3.new(POND.X - 20, 0, POND.Z), 12)
 	trail(Vector3.new(0, 0, 73), Vector3.new(0, 0, FIELD.Z - 38), 12)
-	trail(Vector3.new(0, 0, MAZE.Z), Vector3.new(MAZE.X + 28, 0, MAZE.Z), 12)
+	trail(Vector3.new(0, 0, MAZE.Z), Vector3.new(MAZE.X + MAZE_HALF, 0, MAZE.Z), 12)
 	trail(Vector3.new(0, 0, PICNIC.Z), Vector3.new(PICNIC.X - 34, 0, PICNIC.Z), 12)
 	trail(Vector3.new(-73, 0, 0), Vector3.new(CAVE.X, 0, 0), 12)
 	trail(Vector3.new(BAND.X, 0, 0), Vector3.new(BAND.X, 0, BAND.Z + 18), 12)
@@ -3772,8 +3855,9 @@ local function plazaZones()
 
 	plazaExtras()
 	goldenBall(Vector3.new(-30, 0, -93)) -- detrás del cartel
-	-- más sitios para las bolas doradas, por el bosque entre las zonas (cada semana tocan otros)
-	for _, xz in { { 60, -140 }, { -60, -160 }, { -200, -120 }, { -200, 140 }, { -120, 260 }, { 150, 170 },
+	-- más sitios para las bolas doradas, por el bosque entre las zonas y en el rincón más escondido del laberinto (su
+	-- casilla del noroeste, a 127 pasos de la entrada); cada semana tocan otros
+	for _, xz in { { 60, -140 }, { -60, -160 }, { -200, -120 }, { -198, 57 }, { -120, 260 }, { 150, 170 },
 		{ 130, 80 }, { 250, 90 }, { 220, -100 }, { 100, -230 }, { -100, -420 }, { 330, 150 } } do
 		goldenGround(xz[1], xz[2])
 	end

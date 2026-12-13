@@ -1,6 +1,8 @@
 -- HUD de partida: a la izquierda, una columna con el lobby, la bola, las 3 etapas y los botones; a la derecha,
 -- hasta 6 cartones, lo más grandes que quepan.
--- Siempre hay tres botones: cantar (apagado entre partidas), POTENCIADORES y OCULTAR (los menús salen al ocultar).
+-- Siempre hay tres botones: cantar (apagado entre partidas), POTENCIADORES y OCULTAR (los menús salen al ocultar);
+-- junto a OCULTAR, los cartoncitos con cuántos cartones juegas: abren una fila para cambiarlo, también a mitad de
+-- partida (vale al momento: el servidor quita o devuelve cartones de tu montón).
 -- Con una lupa activa (atributo Hint del jugador = la partida), el número que acaba de salir se ilumina en turquesa,
 -- con una lupa en su esquina.
 -- Las marcas son locales; al cantar se mandan al servidor, que es quien decide.
@@ -22,6 +24,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
+local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
 local Audio = require(script.Parent.Audio)
 local Looks = require(script.Parent.Looks)
@@ -123,6 +126,11 @@ local profile = nil
 local theme, dauber = Looks.card(nil), Looks.dauber(nil)
 local shownLook = nil
 local pickedCards: number? = nil -- lo que acabas de elegir, hasta que llega en el perfil
+-- Cartones que juegas: lo que acabas de elegir o lo guardado en tu perfil.
+local function chosenCards(): number
+	local saved = profile and profile.settings and profile.settings.cards
+	return pickedCards or (if typeof(saved) == "number" then saved else Bingo.DEFAULT_CARDS)
+end
 local hintOn = false -- la lupa está activa en esta partida (paintCells)
 local expanded = true
 local summary = nil -- lo ganado en la última partida (Remotes.Summary)
@@ -406,7 +414,34 @@ local boostRow = Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTrans
 })
 Ui.image(Ui.BOOSTS.hint, 1, { Size = UDim2.fromOffset(L.boostSize + 12, L.boostSize + 12), LayoutOrder = 1, Parent = boostRow })
 local boostText = Ui.label({ Text = "POTENCIADORES", TextSize = L.boostSize, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = boostRow })
-hideButton({ Position = UDim2.fromOffset(PAD_SIDE, ACT_H - L.actPad - L.hideH), Size = UDim2.fromOffset(INNER, L.hideH), Parent = playGroup }, INNER)
+-- abajo, a la izquierda de OCULTAR: dos cartoncitos y, en el de delante, cuántos juegas (abre la fila para cambiarlo)
+local CARDS_BTN_W = if compact then 58 else 64
+local cardsBtn = Ui.button({
+	Name = "CambiarCartones", Text = "", Position = UDim2.fromOffset(PAD_SIDE, ACT_H - L.actPad - L.hideH),
+	Size = UDim2.fromOffset(CARDS_BTN_W, L.hideH), Parent = playGroup,
+})
+Ui.surface(cardsBtn, C.sub, Color3.fromHex("#1E2A6A"), Color3.fromHex("#0E1438"), 10)
+local MINI_H = L.hideH - 10
+local MINI_W = math.floor(MINI_H * 0.8)
+Ui.new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 5, 0.5, -3), Size = UDim2.fromOffset(MINI_W, MINI_H),
+	BackgroundColor3 = C.dim, BorderSizePixel = 0, Parent = cardsBtn,
+}, { Ui.corner(4) })
+local mini = Ui.new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, -2, 0.5, 2), Size = UDim2.fromOffset(MINI_W, MINI_H),
+	BackgroundColor3 = C.cell, BorderSizePixel = 0, Parent = cardsBtn,
+}, { Ui.corner(4) })
+local miniHead = Ui.new("Frame", {
+	Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1, -6, 0, 4), BackgroundColor3 = C.magenta, BorderSizePixel = 0, Parent = mini,
+}, { Ui.corner(2) })
+local cardsCount = Ui.label({
+	Text = "", FontFace = F.number, TextSize = if compact then 15 else 16, TextColor3 = C.ink,
+	Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 1, -6), Parent = mini,
+})
+hideButton({
+	Position = UDim2.fromOffset(PAD_SIDE + CARDS_BTN_W + 6, ACT_H - L.actPad - L.hideH), Size = UDim2.fromOffset(INNER - CARDS_BTN_W - 6, L.hideH),
+	Parent = playGroup,
+}, INNER - CARDS_BTN_W - 6)
 
 -- Centro: cartones
 local cardsArea = Ui.new("Frame", { Name = "Cartones", Position = UDim2.fromOffset(CARDS_X, TOP), Size = UDim2.fromOffset(CARDS_W, CARDS_H), BackgroundTransparency = 1, Parent = main })
@@ -540,29 +575,97 @@ local function optionRow(name: string, text: string, sub: string): Frame
 	})
 	return r, subLabel
 end
--- Tus cartones: tocar el cartoncito k es jugar k cartones (gratis; vale desde la próxima partida)
-local cardsRow = optionRow("ElegirCartones", "TUS CARTONES", "Gratis · de 1 a " .. Bingo.MAX_CARDS)
+-- Tus cartones (gratis, de 1 a 6): tocar el cartoncito k es jugar k cartones. Están en el panel de espera y en la
+-- fila que abre el botón de los cartoncitos (junto a OCULTAR), que sirve también a mitad de partida. Vale al
+-- momento: jugando, el servidor quita o devuelve cartones de tu montón (Lobbies).
 local PICK_W, PICK_H = if compact then 40 else 34, O.row - 6
-local cardPicks = {}
-for k = 1, Bingo.MAX_CARDS do
-	local b = Ui.button({
-		Text = tostring(k), FontFace = F.number, TextSize = 15, TextYAlignment = Enum.TextYAlignment.Bottom,
-		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -(Bingo.MAX_CARDS - k) * (PICK_W + 6), 0.5, 0), Size = UDim2.fromOffset(PICK_W, PICK_H),
-		BackgroundColor3 = C.panel, Parent = cardsRow,
-	}, {
-		Ui.corner(7), Ui.stroke(WHITE, 1, 0.8),
-		Ui.new("UIPadding", { PaddingBottom = UDim.new(0, if compact then 4 else 5) }),
-		-- la cabecera de color del cartoncito
-		Ui.new("Frame", { Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 0, 5), BackgroundColor3 = C.magenta, BorderSizePixel = 0 }, { Ui.corner(2) }),
-	})
-	b.Activated:Connect(function()
-		Audio.play("click")
-		pickedCards = k
-		Remotes.SaveSettings:FireServer({ cards = k })
-		Ui.pop(b, 0, 0.8)
-	end)
-	cardPicks[k] = b
+local MENU_PAD = if compact then 10 else 12
+local MENU_HEAD = if compact then 24 else 26
+local catcher = Ui.new("TextButton", { -- tocar fuera de la fila la cierra
+	Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 9, Visible = false, Parent = main,
+})
+local cardsMenu = Ui.new("Frame", {
+	Name = "PanelCartones", Size = UDim2.fromOffset(2 * MENU_PAD + Bingo.MAX_CARDS * (PICK_W + 6) - 6, 2 * MENU_PAD + MENU_HEAD + PICK_H),
+	BackgroundTransparency = 0.02, ZIndex = 10, Visible = false, Parent = main,
+})
+cardsMenu.Position = UDim2.fromOffset(M, ACT_Y + ACT_H - L.actPad - L.hideH - 8 - cardsMenu.Size.Y.Offset) -- encima del botón
+Ui.surface(cardsMenu, C.gold, Color3.fromHex("#28378A"), Color3.fromHex("#0F1640"), 14)
+Ui.shadow(cardsMenu, 14)
+Ui.label({
+	Text = "TUS CARTONES", TextSize = O.text - 2, TextXAlignment = Enum.TextXAlignment.Left,
+	Position = UDim2.fromOffset(MENU_PAD, MENU_PAD - 2), Size = UDim2.fromOffset(160, MENU_HEAD - 4), Parent = cardsMenu,
+})
+Ui.label({
+	Text = "Gratis", FontFace = F.bodyBold, TextSize = O.sub, TextColor3 = C.lime, TextXAlignment = Enum.TextXAlignment.Right,
+	AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -MENU_PAD, 0, MENU_PAD - 2), Size = UDim2.fromOffset(90, MENU_HEAD - 4), Parent = cardsMenu,
+})
+local function showCardsMenu(on: boolean)
+	if on and not cardsMenu.Visible then
+		Ui.pop(cardsMenu, 0, 0.85)
+	end
+	cardsMenu.Visible, catcher.Visible = on, on
 end
+catcher.Activated:Connect(function()
+	showCardsMenu(false)
+end)
+cardsBtn.Activated:Connect(function()
+	Audio.play("click")
+	showCardsMenu(not cardsMenu.Visible)
+end)
+
+local pickSets: { { TextButton } } = {}
+-- Los cartoncitos encendidos hasta los que juegas, del color del modo que se juega (entre partidas, del que viene).
+local function paintPicks()
+	local n = chosenCards()
+	local m = if phase == "playing" and mode then mode else Bingo.MODES[folder and folder:GetAttribute("NextMode") or (lobbyInfo and lobbyInfo.mode) or ""]
+	local accent = if m then Color3.fromHex(m.color) else C.gold
+	for _, set in pickSets do
+		for k, pick in set do
+			local on = k <= n
+			pick.BackgroundColor3 = if on then C.cell else C.panel
+			pick.TextColor3 = if on then C.ink else C.dim
+			pick:FindFirstChildOfClass("Frame").BackgroundColor3 = if on then accent else C.dim
+		end
+	end
+	cardsCount.Text = tostring(n)
+	miniHead.BackgroundColor3 = accent
+end
+-- Una fila de cartoncitos 1…MAX_CARDS en parent; at(k) = dónde va el k (con anchor); picked, al tocar uno.
+local function pickRow(parent: GuiObject, at: (number) -> UDim2, anchor: Vector2, picked: (() -> ())?)
+	local set = {}
+	for k = 1, Bingo.MAX_CARDS do
+		local b = Ui.button({
+			Text = tostring(k), FontFace = F.number, TextSize = 15, TextYAlignment = Enum.TextYAlignment.Bottom,
+			AnchorPoint = anchor, Position = at(k), Size = UDim2.fromOffset(PICK_W, PICK_H), BackgroundColor3 = C.panel, Parent = parent,
+		}, {
+			Ui.corner(7), Ui.stroke(WHITE, 1, 0.8),
+			Ui.new("UIPadding", { PaddingBottom = UDim.new(0, if compact then 4 else 5) }),
+			-- la cabecera de color del cartoncito
+			Ui.new("Frame", { Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 0, 5), BackgroundColor3 = C.magenta, BorderSizePixel = 0 }, { Ui.corner(2) }),
+		})
+		b.Activated:Connect(function()
+			Audio.play("click")
+			pickedCards = k
+			Remotes.SaveSettings:FireServer({ cards = k })
+			Ui.pop(b, 0, 0.8)
+			paintPicks()
+			if picked then
+				picked()
+			end
+		end)
+		set[k] = b
+	end
+	table.insert(pickSets, set)
+end
+local cardsRow = optionRow("ElegirCartones", "TUS CARTONES", "Gratis · de 1 a " .. Bingo.MAX_CARDS)
+pickRow(cardsRow, function(k)
+	return UDim2.new(1, -(Bingo.MAX_CARDS - k) * (PICK_W + 6), 0.5, 0)
+end, Vector2.new(1, 0.5))
+pickRow(cardsMenu, function(k)
+	return UDim2.fromOffset(MENU_PAD + (k - 1) * (PICK_W + 6), MENU_PAD + MENU_HEAD)
+end, Vector2.zero, function()
+	task.delay(0.2, showCardsMenu, false) -- se ve la elección un momento
+end)
 -- Velocidad (solo en los lobbies de un modo)
 local voteRow, voteSub = optionRow("Velocidad", "VELOCIDAD", "")
 local VOTE_W = if compact then 112 else 128
@@ -693,12 +796,6 @@ local function settingOn(key: string, default: boolean): boolean
 		return default
 	end
 	return s[key] == true
-end
-
--- Cartones que vas a jugar: lo que acabas de elegir o lo guardado en tu perfil.
-local function chosenCards(): number
-	local saved = profile and profile.settings and profile.settings.cards
-	return pickedCards or (if typeof(saved) == "number" then saved else Bingo.DEFAULT_CARDS)
 end
 
 local function canClaim(): boolean
@@ -898,7 +995,73 @@ local function stampIn(c)
 	Looks.stampIn(c.stamp, c.button, dauber)
 end
 
+-- Lo que mandas al cantar: los números marcados de cada cartón.
+local function marksPayload(): { { number } }
+	local payload = {}
+	for i = 1, #cards do
+		local list = {}
+		for n in marks[i] do
+			table.insert(list, n)
+		end
+		payload[i] = list
+	end
+	return payload
+end
+
+-- Premio de consolación (Remotes.LateClaim): completar la etapa 1 o 2 cuando ya la ganó otro también da monedas,
+-- una vez cada una por partida. Se pide al completarla, al marcar o al pasar de etapa, y solo si marcas en esta
+-- partida (como el premio de jugarla: quien no toca nada no cobra, aunque traiga cartones ya marcados).
 local markedGame = nil -- la partida en la que ya se avisó al servidor de que marcas (Remotes.Marked)
+local latePaid: { [number]: boolean } = {}
+local lateGame, lateAsking = nil, false
+local function wonStage(s: number): boolean
+	for _, w in winners[s] or {} do
+		if w.id == player.UserId then
+			return true
+		end
+	end
+	return false
+end
+local function checkLate()
+	if lateAsking or phase ~= "playing" or not cardsMode or cardsGame ~= gameId or markedGame ~= gameId then
+		return
+	end
+	if lateGame ~= gameId then
+		lateGame, latePaid = gameId, {}
+	end
+	local due = false
+	for s = 1, math.min(stage - 1, #Catalog.LATE_COINS) do
+		if not latePaid[s] and not wonStage(s) then
+			for i, card in cards do
+				due = due or Bingo.isComplete(cardsMode, s, figures[s], card, marks[i])
+			end
+		end
+	end
+	if not due then
+		return
+	end
+	lateAsking = true
+	local asked, m, figs = gameId, cardsMode, table.clone(figures)
+	task.spawn(function()
+		local ok, coins, paid = pcall(Remotes.LateClaim.InvokeServer, Remotes.LateClaim, marksPayload())
+		lateAsking = false
+		if not ok or typeof(paid) ~= "table" or lateGame ~= asked then
+			return
+		end
+		local names = {}
+		for _, s in paid do
+			if typeof(s) == "number" and m.stages[s] then
+				latePaid[s] = true
+				table.insert(names, Bingo.stageName(m, s, figs[s]))
+			end
+		end
+		if typeof(coins) == "number" and coins > 0 and #names > 0 then
+			Audio.play("notify")
+			Ui.toast("+" .. Ui.num(coins) .. " monedas por completar " .. table.concat(names, " y "), C.lime)
+		end
+	end)
+end
+
 local function toggle(i: number, idx: number)
 	local v = cells[i][idx].value
 	-- solo se marca lo que ya salió, y lo marcado se queda marcado (no hay nada que desmarcar)
@@ -914,6 +1077,7 @@ local function toggle(i: number, idx: number)
 	paintCells()
 	stampIn(cells[i][idx])
 	refreshClaim()
+	checkLate()
 end
 
 local claiming = false
@@ -922,15 +1086,7 @@ claimBtn.Activated:Connect(function()
 		return
 	end
 	claiming = true
-	local payload = {}
-	for i = 1, #cards do
-		local list = {}
-		for n in marks[i] do
-			table.insert(list, n)
-		end
-		payload[i] = list
-	end
-	local ok, message = Remotes.Claim:InvokeServer(payload)
+	local ok, message = Remotes.Claim:InvokeServer(marksPayload())
 	claiming = false
 	if not ok and message then
 		Audio.play("error")
@@ -1066,12 +1222,17 @@ local function buildCards()
 		return
 	end
 	local m = Bingo.MODES[data.mode]
-	local fresh = data.game ~= cardsGame -- reparto nuevo: los cartones entran uno a uno
-	if data.game ~= cardsGame then
-		-- partida nueva; si llegaste a mitad de partida, lo que ya salió viene marcado
-		local midGame = folder ~= nil and folder:GetAttribute("GameId") == data.game
+	-- reparto nuevo: los cartones entran uno a uno; con más cartones a mitad de partida, solo entran los nuevos
+	local fresh = data.game ~= cardsGame
+	local before = if fresh then 0 else #cards
+	if fresh then
 		marks = {}
-		for i, card in data.cards do
+	end
+	-- un cartón que aún no habías tenido en esta partida trae marcado lo que ya salió (si llegaste a mitad de
+	-- partida o te pusiste más); los que quitas y vuelves a poner conservan tus marcas
+	local midGame = folder ~= nil and folder:GetAttribute("GameId") == data.game
+	for i, card in data.cards do
+		if not marks[i] then
 			marks[i] = {}
 			for _, n in card do
 				if midGame and n ~= 0 and drawnSet[n] then
@@ -1128,10 +1289,10 @@ local function buildCards()
 				AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0), LayoutOrder = 2, Parent = badge,
 			}),
 		}
-		if fresh then
+		if i > before then
 			holder.Position = UDim2.fromScale(0.5, 0.9)
-			Ui.pop(holder, (i - 1) * 0.08, 0.75)
-			task.delay((i - 1) * 0.08, function()
+			Ui.pop(holder, (i - before - 1) * 0.08, 0.75)
+			task.delay((i - before - 1) * 0.08, function()
 				Ui.tween(holder, { Position = UDim2.fromScale(0.5, 0.5) }, 0.45, Enum.EasingStyle.Back)
 			end)
 		end
@@ -1405,6 +1566,7 @@ local function renderWinnerColumn(s: number)
 end
 
 local function renderOverlay()
+	paintPicks() -- también jugando: la fila del botón de los cartoncitos
 	local show = phase == "waiting" or phase == "results"
 	if show and not overlay.Visible then
 		Ui.pop(overlay, 0, 0.85)
@@ -1440,14 +1602,6 @@ local function renderOverlay()
 	overlaySummary.Visible = results and summary ~= nil and summary.game == gameId
 	if overlaySummary.Visible then
 		overlaySummary.Text = "Esta partida: +" .. Ui.num(summary.coins or 0) .. " monedas  ·  +" .. (summary.xp or 0) .. " XP"
-	end
-	local n = chosenCards()
-	local accent = if nextMode then Color3.fromHex(nextMode.color) else C.gold
-	for k, pick in cardPicks do
-		local on = k <= n
-		pick.BackgroundColor3 = if on then C.cell else C.panel
-		pick.TextColor3 = if on then C.ink else C.dim
-		pick:FindFirstChildOfClass("Frame").BackgroundColor3 = if on then accent else C.dim
 	end
 	voteRow.Visible = lobbyMode ~= nil
 	if lobbyMode then
@@ -1496,6 +1650,9 @@ local function setExpanded(on: boolean)
 		Ui.pop(sideDock, 0.05, 0.7)
 	end
 	expanded = on
+	if not on then
+		showCardsMenu(false)
+	end
 	main.Visible = on
 	bar.Visible = not on
 	sideDock.Visible = not on
@@ -1560,6 +1717,9 @@ local function sync(changed: string?)
 		Audio.play("open")
 	end
 	stage, winners = newStage, newWinners
+	if changed == "Phase" or folder:GetAttribute("Showcase") ~= nil then
+		showCardsMenu(false)
+	end
 	if changed == "Phase" and phase == "playing" then
 		-- empieza una partida: se abren los cartones
 		if not expanded then
@@ -1580,6 +1740,9 @@ local function sync(changed: string?)
 		end
 	end
 	render()
+	if changed == "Stage" then
+		checkLate() -- la etapa que tenías completa sin cantar ya la ganó otro
+	end
 end
 
 -- Tras un teletransporte la cámara conserva su giro anterior: se pone detrás del personaje, mirando a donde mira él
@@ -1602,7 +1765,7 @@ local function watchSeat(character: Model)
 	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
 	if humanoid then
 		humanoid.Seated:Connect(function(active: boolean, seat: BasePart?)
-			local ride = seat and seat.Parent and (seat.Parent:HasTag("RideCar") or seat.Parent:HasTag("Swing"))
+			local ride = seat and seat.Parent and (seat.Parent:HasTag("RideCar") or seat.Parent:HasTag("Swing") or seat.Parent:HasTag("Carousel"))
 			if active and folder and not expanded and not ride then
 				setExpanded(true)
 			end
