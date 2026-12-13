@@ -162,7 +162,12 @@ end
 assert(#Bingo.MODES.americano.lines == 12 and #Bingo.MODES.loteria.lines == 10, "líneas 5×5 y 4×4")
 assert(#Bingo.MODES.britanico.lines == 3, "líneas 3×9")
 assert(#Bingo.LOBBIES == #Bingo.ORDER + 1, "un lobby por modo más el principal")
-assert(Bingo.TURBO_INTERVAL < Bingo.INTERVAL and Bingo.INTERVAL >= 7, "bolas cada 7 s como mínimo; el turbo, más rápido")
+-- bolas cada 6 s (el Británico, 5) y nunca menos de 5; el turbo, más rápido que cualquiera
+assert(Bingo.INTERVAL == 6 and Bingo.intervalOf(Bingo.MODES.britanico) == 5, "6 s entre bolas; el Británico, 5")
+for _, key in Bingo.ORDER do
+	local normal = Bingo.intervalOf(Bingo.MODES[key])
+	assert(normal >= 5 and Bingo.intervalOf(Bingo.MODES[key], true) < normal, key .. ": intervalo normal y turbo")
+end
 -- Las figuras de Navidad solo salen en Navidad, y entonces también pueden salir.
 for _, key in Bingo.ORDER do
 	local mode = Bingo.MODES[key]

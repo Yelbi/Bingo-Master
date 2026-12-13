@@ -235,8 +235,9 @@ end
 assert(#Bingo.ICONS == #Bingo.DECK, "un dibujo por carta")
 
 -- Segundos entre bolas. Sin marcado automático hay que dar tiempo a buscar el número en todos los cartones:
--- 7 s en las partidas normales; en los lobbies de cada modo se puede votar una partida TURBO.
-Bingo.INTERVAL = 7
+-- INTERVAL en las partidas normales, salvo el modo que lleva el suyo (interval: el Británico, 5 s, que tiene 90 bolas
+-- y cartones de 15 números); en los lobbies de cada modo se puede votar una partida TURBO.
+Bingo.INTERVAL = 6
 Bingo.TURBO_INTERVAL = 4
 -- Cartones: cada jugador elige cuántos juega, gratis, de 1 a MAX_CARDS (se guarda en sus ajustes).
 Bingo.MAX_CARDS = 6
@@ -255,7 +256,7 @@ Bingo.MODES = {
 		generate = function()
 			return strip90()[1]
 		end,
-		strip = strip90, lines = linesFor(3, 9), free = false, call = "¡BINGO!",
+		strip = strip90, lines = linesFor(3, 9), free = false, call = "¡BINGO!", interval = 5,
 		stages = { lines(1), lines(2), full("CARTÓN LLENO") },
 	},
 	loteria = {
@@ -272,6 +273,11 @@ Bingo.MODES = {
 	},
 }
 Bingo.ORDER = { "americano", "britanico", "loteria", "bingo80" }
+
+-- Segundos entre bolas de una partida de `mode` (turbo = votaron TURBO).
+function Bingo.intervalOf(mode, turbo: boolean?): number
+	return if turbo then Bingo.TURBO_INTERVAL else mode.interval or Bingo.INTERVAL
+end
 
 -- Dónde se juega cada lobby: la plaza central y un mapa propio, decorado a su manera, para cada modo (ver World).
 Bingo.PLACES = {

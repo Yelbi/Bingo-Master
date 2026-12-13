@@ -64,6 +64,12 @@
         },
         "React": {
           "$className": "RemoteEvent"
+        },
+        "Profile": {
+          "$className": "RemoteEvent"
+        },
+        "Marked": {
+          "$className": "RemoteEvent"
         }
       }
     },

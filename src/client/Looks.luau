@@ -18,6 +18,26 @@ local TAU = 2 * math.pi
 -- Un solo bucle para todo lo animado, a 30 fotogramas por segundo: salta lo que no se ve y olvida lo destruido.
 local live: { { inst: GuiObject, step: (number) -> () } } = {}
 local calm, checked, last = false, 0, 0
+-- Se ve si él y todo lo que lo contiene está visible, dentro de una pantalla encendida (los cartones ocultos entre
+-- partidas no gastan nada). Lo ya mirado en este fotograma se recuerda: muchos comparten los mismos padres.
+local seen: { [Instance]: boolean } = {}
+local function shown(node: Instance?): boolean
+	if not node then
+		return false
+	end
+	local known = seen[node]
+	if known == nil then
+		if node:IsA("LayerCollector") then
+			known = node.Enabled
+		elseif node:IsA("GuiObject") and not node.Visible then
+			known = false
+		else
+			known = shown(node.Parent)
+		end
+		seen[node] = known
+	end
+	return known
+end
 RunService.RenderStepped:Connect(function()
 	local t = os.clock()
 	if #live == 0 or t - last < 1 / 30 then
@@ -29,12 +49,13 @@ RunService.RenderStepped:Connect(function()
 		local p = Ui.profile()
 		calm = p ~= nil and p.settings ~= nil and p.settings.calm == true
 	end
+	table.clear(seen)
 	for k = #live, 1, -1 do
 		local a = live[k]
 		if not a.inst.Parent then
 			live[k] = live[#live] -- el cartón se rehízo: fuera de la lista
 			live[#live] = nil
-		elseif a.inst.Visible then
+		elseif shown(a.inst) then
 			a.step(t)
 		end
 	end

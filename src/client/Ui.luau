@@ -4,6 +4,7 @@
 -- que quepa (Ui.compact), para que los textos no queden diminutos.
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
@@ -573,10 +574,19 @@ function Ui.tintIcon(holder: Instance, color: Color3)
 	end
 end
 
--- Perfil del jugador (lo manda el servidor en el atributo "Profile").
+-- Perfil del jugador: el servidor se lo manda solo a él (Remotes.Profile, JSON sin los recibos) cada vez que cambia.
+-- Lo que llega antes de que esto escuche, Roblox lo guarda y lo entrega al conectar.
+local profileRaw: string? = nil
+local profileChanged = Instance.new("BindableEvent")
+ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Profile").OnClientEvent:Connect(function(raw)
+	if typeof(raw) == "string" then
+		profileRaw = raw
+		profileChanged:Fire()
+	end
+end)
 local cacheRaw, cache = nil, nil
 function Ui.profile(): any?
-	local raw = player:GetAttribute("Profile")
+	local raw = profileRaw
 	if raw ~= cacheRaw then
 		cacheRaw = raw
 		local ok, data = pcall(HttpService.JSONDecode, HttpService, raw or "")
@@ -593,8 +603,26 @@ function Ui.onProfile(fn: (any) -> ()): RBXScriptConnection
 		end
 	end
 	task.spawn(call)
-	return player:GetAttributeChangedSignal("Profile"):Connect(call)
+	return profileChanged.Event:Connect(call)
 end
+
+-- Segundos de «Monedas x2» que te quedan. El servidor solo los gasta durante tus partidas (atributo Playing), de 10
+-- en 10 s; aquí bajan de uno en uno mientras juegas y se reajustan con cada perfil.
+local boostLeft = 0
+function Ui.boostLeft(): number
+	return boostLeft
+end
+Ui.onProfile(function(p)
+	boostLeft = p.boost or 0
+end)
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if boostLeft > 0 and player:GetAttribute("Playing") ~= nil then
+			boostLeft = math.max(0, boostLeft - 1)
+		end
+	end
+end)
 
 function Ui.hasPass(profile: any?, key: string): boolean
 	return profile ~= nil and typeof(profile.passes) == "table" and profile.passes[key] == true
@@ -823,8 +851,10 @@ function Ui.transition(title: string, subtitle: string?, color: Color3?, midway:
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 86), Size = UDim2.fromOffset(0, 4),
 		BackgroundColor3 = accent, BorderSizePixel = 0, Parent = root,
 	}, { Ui.round() })
+	-- el de Audio («open»), buscado por su nombre: Audio pide Ui, así que Ui no puede pedir Audio
 	local whoosh = SoundService:FindFirstChild("Efectos") and SoundService.Efectos:FindFirstChild("open")
-	if whoosh and whoosh:IsA("Sound") then
+	if whoosh and whoosh:IsA("AudioPlayer") then
+		whoosh.TimePosition = 0
 		whoosh:Play()
 	end
 	Ui.tween(sheet, { Position = UDim2.fromScale(-0.15, 0.5) }, 0.42, Enum.EasingStyle.Quint)

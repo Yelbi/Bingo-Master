@@ -13,8 +13,10 @@
 --   Falta1 (cuántos tienen un cartón a 1 número de la etapa, contando lo que ya salió: lo enseñan las pantallas)
 -- Los lobbies cerrados (Bingo.LOBBIES, open = false) tienen su carpeta pero nunca juegan ni dejan entrar.
 -- Y en cada jugador: Lobby (clave), Cards (JSON: {game, mode, cards}), Travel (clave, mientras cruza un portal)
--- Vote ("normal" | "turbo": su voto para la próxima partida) e Hint (id de la partida en la que usó una pista: hasta
--- que acaba, su cliente resalta el último número en sus cartones; ver Remotes.UseHint).
+-- Vote ("normal" | "turbo": su voto para la próxima partida), Hint (id de la partida en la que usó una pista: hasta
+-- que acaba, su cliente resalta el último número en sus cartones; ver Remotes.UseHint) y Playing (id de la partida
+-- en la que tiene cartones, mientras se juega: solo entonces corre su «Monedas x2», ver Economy).
+-- La partida la cobra quien juega: marcar un número (Remotes.Marked) o ganar una etapa. Quien no toca nada, no.
 -- Al cantar una etapa, Remotes.Winner avisa a todo el lobby (con quién ganó, para ver su avatar) y ya no sale bola:
 -- los demás tienen TIE_WINDOW s para cantarla también (empate). Luego el juego se para y se enseña a quienes la
 -- ganaron (Showcase: la cámara de cada cliente va a ellos, Winners.client.luau); mientras, se puede reaccionar
@@ -80,6 +82,7 @@ local function deal(lobby, player: Player)
 	local g = lobby.game
 	if not g then
 		player:SetAttribute("Cards", nil)
+		player:SetAttribute("Playing", nil)
 		return
 	end
 	local cards = g.cards[player.UserId]
@@ -89,6 +92,7 @@ local function deal(lobby, player: Player)
 		Analytics.gameStep(player, g.id, 1, g.mode.key)
 	end
 	player:SetAttribute("Cards", HttpService:JSONEncode({ game = g.id, mode = g.mode.key, cards = cards }))
+	player:SetAttribute("Playing", g.id)
 	if g.hints[player.UserId] then
 		player:SetAttribute("Hint", g.id) -- vuelve a la partida en la que usó la pista (también tras salir del juego)
 	end
@@ -125,6 +129,7 @@ end
 local function leave(player: Player)
 	local lobby = lobbyOf(player)
 	player:SetAttribute("Vote", nil)
+	player:SetAttribute("Playing", nil)
 	if lobby then
 		lobby.members[player] = nil
 		lobby.folder:SetAttribute("Players", countMembers(lobby))
@@ -219,6 +224,18 @@ local function showcase(lobby, g)
 	g.showing = false
 end
 
+-- La partida `id` se acabó: sus pistas también, y quien tenía cartones en ella deja de estar jugando.
+local function release(id: number)
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("Hint") == id then
+			player:SetAttribute("Hint", nil)
+		end
+		if player:GetAttribute("Playing") == id then
+			player:SetAttribute("Playing", nil)
+		end
+	end
+end
+
 local function playGame(lobby)
 	local key = lobby.nextMode or lobby.info.mode or Bingo.randomMode(lobby.lastMode)
 	lobby.nextMode = nil
@@ -232,13 +249,14 @@ local function playGame(lobby)
 		closeAt = nil :: number?, -- hora a la que se cierra la etapa que alguien ya cantó (ver Claim)
 		showing = false, -- se está enseñando a quien ganó la etapa
 		hints = {}, -- [UserId] = true: usó una pista en esta partida (Remotes.UseHint)
+		active = {}, -- [UserId] = true: marcó algún número (Remotes.Marked); quien no toca nada no cobra la partida
 		earned = {}, -- [UserId] = { coins, xp, levelUp }: para el resumen del final
 	}
 	lobby.game = g
 	local f = lobby.folder
 	local normal, turbo = countVotes(lobby)
 	local fast = lobby.info.mode ~= nil and turbo > normal
-	local interval = if fast then Bingo.TURBO_INTERVAL else Bingo.INTERVAL
+	local interval = Bingo.intervalOf(mode, fast)
 	for player in lobby.members do
 		player:SetAttribute("Vote", nil) -- cada partida se vota de nuevo
 	end
@@ -293,18 +311,14 @@ local function playGame(lobby)
 		end
 	end
 	lobby.game = nil
-	for _, player in Players:GetPlayers() do
-		if player:GetAttribute("Hint") == g.id then
-			player:SetAttribute("Hint", nil) -- la pista dura hasta el final de su partida
-		end
-	end
+	release(g.id) -- la pista dura hasta el final de su partida, y el x2 deja de correr
 	f:SetAttribute("NextBall", nil)
 	f:SetAttribute("Upcoming", nil)
 	f:SetAttribute("Falta1", nil)
 	f:SetAttribute("Phase", "results")
-	-- quien jugó hasta el final cobra la partida y ve su resumen
+	-- quien jugó hasta el final (marcó algo o ganó una etapa) cobra la partida y ve su resumen
 	for player in lobby.members do
-		if g.cards[player.UserId] then
+		if g.cards[player.UserId] and (g.active[player.UserId] or g.earned[player.UserId]) then
 			Analytics.gameStep(player, g.id, 2, key)
 			local coins, xp, up = Economy.gamePlayed(player, key)
 			local e = g.earned[player.UserId] or { coins = 0, xp = 0, levelUp = false }
@@ -337,6 +351,9 @@ local function runLobby(lobby)
 			if not ok then
 				-- una partida con un fallo no puede dejar el lobby parado para siempre: se cierra y sigue la próxima
 				warn("Lobbies: la partida de " .. lobby.info.key .. " falló: " .. tostring(err))
+				if lobby.game then
+					release(lobby.game.id)
+				end
 				lobby.game = nil
 				lobby.folder:SetAttribute("NextBall", nil)
 				lobby.folder:SetAttribute("Upcoming", nil)
@@ -419,6 +436,15 @@ Remotes.Claim.OnServerInvoke = function(player: Player, marks: any): (boolean, s
 	Analytics.custom(player, "CantoFallido", { g.mode.key, g.stage })
 	return false, "Todavía no tienes " .. Bingo.stageName(g.mode, g.stage, g.figures[g.stage])
 end
+
+-- El cliente avisa con el primer número que marca en cada partida (gameId = su id): ya juega y la cobrará.
+Remotes.Marked.OnServerEvent:Connect(function(player: Player, gameId: any)
+	local lobby = lobbyOf(player)
+	local g = lobby and lobby.game
+	if g and g.id == gameId and g.cards[player.UserId] then
+		g.active[player.UserId] = true
+	end
+end)
 
 -- Reacción a quien ganó la etapa, mientras se le enseña (kind = posición en Bingo.REACTIONS): la ve todo el lobby.
 local lastReact: { [Player]: number } = {}

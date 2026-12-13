@@ -89,7 +89,6 @@ local function currentGame(): number?
 	return if ok and typeof(cards) == "table" and cards.game == id then id else nil
 end
 
-local boostEnds = 0 -- hora local a la que se acaba Monedas x2 (como en la barra de arriba)
 local function refresh()
 	local p = Ui.profile() or {}
 	local game = currentGame()
@@ -106,11 +105,11 @@ local function refresh()
 		hintRow.info.Text = if game then HINT_TEXT else "Úsala durante una partida: hasta que acabe, el número que acaba de salir se resalta en tus cartones."
 		setButton(hintRow.button, "USAR", Ui.HINT, game ~= nil)
 	end
-	local charges, left = p.x2 or 0, boostEnds - os.clock()
+	local charges, left = p.x2 or 0, Ui.boostLeft()
 	x2Row.pill.Text = "TIENES " .. charges .. (if charges == 1 then " CARGA" else " CARGAS")
 	x2Row.info.Text = if left > 0
-		then "Activo: quedan " .. Ui.time(left) .. " de juego con el doble de monedas. Otra carga suma " .. MINUTES .. " minutos más."
-		else "Cada carga da el doble de monedas durante " .. MINUTES .. " minutos de juego. Actívala cuando quieras."
+		then "Activo: quedan " .. Ui.time(left) .. " de partida con el doble de monedas (solo corre mientras juegas). Otra carga suma " .. MINUTES .. " minutos más."
+		else "Cada carga da el doble de monedas durante " .. MINUTES .. " minutos de partida: solo corre mientras juegas. Actívala cuando quieras."
 	setButton(x2Row.button, if charges > 0 then "ACTIVAR" else "CONSEGUIR", if charges > 0 then C.gold else C.lime, true)
 	local friends = player:GetAttribute("Friends") or 0
 	friendRow.pill.Text = if friends > 0 then "ACTIVO" else "SIN AMIGOS AQUÍ"
@@ -171,7 +170,7 @@ x2Row.button.Activated:Connect(function()
 	busy = false
 	if ok then
 		Audio.play("win")
-		Ui.toast("¡Monedas x2 activo! +" .. MINUTES .. " minutos de juego", C.gold)
+		Ui.toast("¡Monedas x2 activo! +" .. MINUTES .. " minutos de partida", C.gold)
 	else
 		Audio.play("error")
 		Ui.toast(message or "No se pudo activar", C.sub)
@@ -184,10 +183,7 @@ friendRow.button.Activated:Connect(function()
 end)
 more.Activated:Connect(openShop)
 
-Ui.onProfile(function(p)
-	boostEnds = os.clock() + (p.boost or 0)
-	refresh()
-end)
+Ui.onProfile(refresh)
 player:GetAttributeChangedSignal("Hint"):Connect(refresh)
 player:GetAttributeChangedSignal("Friends"):Connect(refresh)
 gui:GetPropertyChangedSignal("Enabled"):Connect(function()

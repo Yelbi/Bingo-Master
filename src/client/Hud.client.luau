@@ -18,7 +18,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 local GuiService = game:GetService("GuiService")
-local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
@@ -535,11 +534,11 @@ local overlayTimer = Ui.label({
 local function optionRow(name: string, text: string, sub: string): Frame
 	local r = Ui.new("Frame", { Name = name, Size = UDim2.fromOffset(RW, O.row), BackgroundTransparency = 1, Parent = overlay })
 	Ui.label({ Text = text, TextSize = O.text, TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromScale(0.45, 0.56), Parent = r })
-	Ui.label({
+	local subLabel = Ui.label({
 		Text = sub, FontFace = F.body, TextSize = O.sub, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
 		Position = UDim2.fromScale(0, 0.56), Size = UDim2.fromScale(0.5, 0.44), Parent = r,
 	})
-	return r
+	return r, subLabel
 end
 -- Tus cartones: tocar el cartoncito k es jugar k cartones (gratis; vale desde la próxima partida)
 local cardsRow = optionRow("ElegirCartones", "TUS CARTONES", "Gratis · de 1 a " .. Bingo.MAX_CARDS)
@@ -565,7 +564,7 @@ for k = 1, Bingo.MAX_CARDS do
 	cardPicks[k] = b
 end
 -- Velocidad (solo en los lobbies de un modo)
-local voteRow = optionRow("Velocidad", "VELOCIDAD", "Normal " .. Bingo.INTERVAL .. " s · Turbo " .. Bingo.TURBO_INTERVAL .. " s · empate = normal")
+local voteRow, voteSub = optionRow("Velocidad", "VELOCIDAD", "")
 local VOTE_W = if compact then 112 else 128
 local voteButtons = {}
 for i, choice in { "normal", "turbo" } do
@@ -899,6 +898,7 @@ local function stampIn(c)
 	Looks.stampIn(c.stamp, c.button, dauber)
 end
 
+local markedGame = nil -- la partida en la que ya se avisó al servidor de que marcas (Remotes.Marked)
 local function toggle(i: number, idx: number)
 	local v = cells[i][idx].value
 	-- solo se marca lo que ya salió, y lo marcado se queda marcado (no hay nada que desmarcar)
@@ -906,6 +906,10 @@ local function toggle(i: number, idx: number)
 		return
 	end
 	marks[i][v] = true
+	if markedGame ~= gameId then
+		markedGame = gameId
+		Remotes.Marked:FireServer(gameId) -- quien marca juega: cobra la partida aunque no gane etapas
+	end
 	Audio.play("mark")
 	paintCells()
 	stampIn(cells[i][idx])
@@ -1250,9 +1254,10 @@ end
 
 -- Las etapas: número, nombre (con la figura dibujada si es de figura) y, debajo, quién la ganó.
 local function renderStages()
-	-- antes de la primera partida: las etapas del modo fijo del lobby, sin la figura (aún no se ha sorteado)
+	-- antes de la partida: las etapas del modo que viene (NextMode, o el fijo del lobby), sin la figura (aún no se ha
+	-- sorteado)
 	local known = mode ~= nil and (phase == "playing" or phase == "results")
-	local m = if known then mode elseif lobbyInfo and lobbyInfo.mode then Bingo.MODES[lobbyInfo.mode] else nil
+	local m = if known then mode else Bingo.MODES[folder and folder:GetAttribute("NextMode") or (lobbyInfo and lobbyInfo.mode) or ""]
 	for s, chip in chips do
 		local st = m and m.stages[s]
 		local fig = if known and st then Bingo.figureOf(m, s, figures[s]) else nil
@@ -1445,6 +1450,9 @@ local function renderOverlay()
 		pick:FindFirstChildOfClass("Frame").BackgroundColor3 = if on then accent else C.dim
 	end
 	voteRow.Visible = lobbyMode ~= nil
+	if lobbyMode then
+		voteSub.Text = "Normal " .. Bingo.intervalOf(lobbyMode) .. " s · Turbo " .. Bingo.TURBO_INTERVAL .. " s · empate = normal"
+	end
 	local myVote = player:GetAttribute("Vote")
 	for choice, v in voteButtons do
 		local on = myVote == choice
@@ -1504,7 +1512,7 @@ showBtn.Activated:Connect(function()
 	setExpanded(true)
 end)
 
--- El aro de la bola se llena hasta que sale la siguiente (7 s, o 4 en turbo).
+-- El aro de la bola se llena hasta que sale la siguiente (Interval: 6 s, 5 en el Británico, 4 en turbo).
 local nextBall = 0
 RunService.RenderStepped:Connect(function()
 	if not gui.Enabled or not expanded then
@@ -1851,7 +1859,7 @@ task.spawn(function()
 			end
 		end
 		local covered = modal or menu or (gui.Enabled and expanded)
-		if UserInputService.TouchEnabled and covered ~= shownCovered then
+		if covered ~= shownCovered then
 			shownCovered = covered
 			pcall(function()
 				GuiService.TouchControlsEnabled = not covered

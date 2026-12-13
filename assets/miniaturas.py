@@ -69,7 +69,7 @@ MINIATURAS = [  # (nombre, captura, x del recorte 16:9, textos que borrar de la 
     ('1-plaza', 'plaza.jpg', 119, [], logo(960, 215, 1.8)),
     ('2-americano', 'americano.jpg', 119, [], franja('¡HASTA 6 CARTONES A LA VEZ!')),
     ('3-loteria', 'loteria.jpg', 119, [(729, 87, 790, 105)], franja('¡LOTERÍA CON DIBUJOS!')),  # el nombre del ganador
-    ('4-modos', 'modos.jpg', 208, [], rotulo('4 MODOS', 50, 170, 110, 'start') + rotulo('DE BINGO', 54, 272, 80, 'start')),
+    ('4-mascotas', 'mascotas.jpg', 208, [], rotulo('¡COLECCIONA', 50, 150, 104, 'start') + rotulo('MASCOTAS!', 54, 262, 104, 'start')),
     ('5-paseo', 'noria.jpg', 238, [], rotulo('¡PASEA ENTRE PARTIDAS!', 50, 100, 80, 'start')),
 ]
 

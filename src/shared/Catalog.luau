@@ -205,7 +205,7 @@ Catalog.PASSES = {
 Catalog.PRODUCTS = {
 	coins2x = {
 		id = 3742215325, name = "Monedas x2", robux = 15,
-		text = Catalog.X2_CHARGES .. " cargas de " .. Catalog.X2_SECONDS // 60 .. " minutos de juego con el doble de monedas. Actívalas cuando quieras.",
+		text = Catalog.X2_CHARGES .. " cargas de " .. Catalog.X2_SECONDS // 60 .. " minutos de partida con el doble de monedas: solo corre mientras juegas. Actívalas cuando quieras.",
 	},
 	hint3 = {
 		id = 3742215387, name = Catalog.HINTS .. " lupas", robux = 10,
@@ -215,8 +215,8 @@ Catalog.PRODUCTS = {
 	card_diamond = { id = 3742215394, name = "Cartón Diamante", robux = 35, item = "card_diamond" },
 	dauber_supernova = { id = 3743631221, name = "Marcador Supernova", robux = 25, item = "dauber_supernova" },
 	card_royal = { id = 3743631333, name = "Cartón Corona Real", robux = 35, item = "card_royal" },
-	pet_whale = { id = 3743631344, name = "Mascota Ballena Celeste", robux = 49, item = "pet_whale" },
-	pet_lion = { id = 3743631352, name = "Mascota León Dorado", robux = 49, item = "pet_lion" },
+	pet_whale = { id = 3743631344, name = "Mascota Ballena Celeste", robux = 50, item = "pet_whale" },
+	pet_lion = { id = 3743631352, name = "Mascota León Dorado", robux = 50, item = "pet_lion" },
 	title_legend = { id = 3744095343, name = "Título Leyenda Viviente", robux = 25, item = "title_legend" },
 	title_majesty = { id = 3744095480, name = "Título Majestad del Bingo", robux = 25, item = "title_majesty" },
 }

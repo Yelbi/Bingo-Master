@@ -3,7 +3,8 @@
 -- para no sobrescribir el progreso real con uno vacío.
 --
 -- Guardado: clave "u<UserId>" → { data = perfil, lock = { job, time } }.
--- El cliente ve su perfil en el atributo "Profile" del jugador (JSON, sin los recibos de compra).
+-- Solo su dueño recibe el perfil: Remotes.Profile, en JSON y sin los recibos de compra, cada vez que cambia.
+-- Cada guardado lleva el UserId (derecho al olvido: Roblox borra solo la clave con la plantilla Perfiles_v1/u{UserId}).
 
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
@@ -12,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
+local Remotes = ReplicatedStorage.Remotes
 
 local Profiles = {}
 
@@ -103,7 +105,9 @@ local function publish(player: Player)
 	for k, v in extras[player] or {} do
 		view[k] = v
 	end
-	player:SetAttribute("Profile", HttpService:JSONEncode(view))
+	if player.Parent then -- quien ya se fue (se está guardando su salida) no tiene a quién mandárselo
+		Remotes.Profile:FireClient(player, HttpService:JSONEncode(view)) -- los demás no lo necesitan ni lo reciben
+	end
 	player:SetAttribute("Pet", s.data.equipped.pet) -- todos los clientes dibujan la mascota de cada jugador (Pets.client)
 	player:SetAttribute("Title", s.data.equipped.title) -- y su título bajo el nombre (Titles.client)
 end
@@ -126,7 +130,7 @@ local function open(player: Player): (any?, boolean)
 			busy = false
 			saved = old.data
 			old.lock = { job = game.JobId, time = os.time() }
-			return old
+			return old, { player.UserId }
 		end)
 		if ok and not busy then
 			return saved, true
@@ -160,7 +164,7 @@ function Profiles.save(player: Player, release: boolean?): boolean
 		stolen = false
 		old.data = s.data
 		old.lock = if release then nil else { job = game.JobId, time = os.time() }
-		return old
+		return old, { player.UserId }
 	end)
 	if not ok then
 		warn("Perfiles: no se pudo guardar a " .. player.Name .. ": " .. tostring(err))
@@ -248,8 +252,16 @@ for _, player in Players:GetPlayers() do
 	task.defer(onJoin, player)
 end
 Players.PlayerRemoving:Connect(function(player)
-	if sessions[player] then
-		Profiles.save(player, true)
+	local s = sessions[player]
+	if s then
+		-- al irse se reintenta: si fallara, se perdería lo ganado desde el último guardado (las compras ya están
+		-- guardadas). Sin guardado posible (Studio sin API, o la sesión la tiene otro servidor) no se insiste.
+		for attempt = 1, 3 do
+			if Profiles.save(player, true) or s.readonly then
+				break
+			end
+			task.wait(attempt * 2)
+		end
 		sessions[player] = nil
 	end
 	extras[player] = nil

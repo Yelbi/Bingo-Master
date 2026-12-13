@@ -4,7 +4,6 @@
 
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
-local ContentProvider = game:GetService("ContentProvider")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
@@ -88,22 +87,28 @@ if not game:IsLoaded() then
 end
 progress(0.6)
 
--- 2) sonidos y música (los crea el módulo Audio del cliente); como mucho 8 s, se acaben de cargar o no
+-- 2) sonidos y música: los AudioPlayers que el módulo Audio del cliente cuelga de sus faders Efectos y Musica cargan
+-- solos al crearse; se espera a que estén listos, como mucho 8 s
 status.Text = "Preparando la música…"
 local sounds = {}
 for _, name in { "Efectos", "Musica" } do
-	local soundGroup = SoundService:WaitForChild(name, 10)
-	for _, s in if soundGroup then soundGroup:GetChildren() else {} do
-		table.insert(sounds, s)
+	local group = SoundService:WaitForChild(name, 10)
+	for _, s in if group then group:GetChildren() else {} do
+		if s:IsA("AudioPlayer") then
+			table.insert(sounds, s)
+		end
 	end
 end
-local done = false
-task.spawn(function()
-	pcall(ContentProvider.PreloadAsync, ContentProvider, sounds)
-	done = true
-end)
+local function loaded(): boolean
+	for _, s in sounds do
+		if not s.IsReady then
+			return false
+		end
+	end
+	return true
+end
 local t0 = os.clock()
-while not done and os.clock() - t0 < 8 do
+while not loaded() and os.clock() - t0 < 8 do
 	progress(0.6 + 0.35 * (os.clock() - t0) / 8)
 	task.wait(0.25)
 end

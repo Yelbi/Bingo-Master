@@ -102,7 +102,6 @@ local function float(parentPill: Frame, delta: number)
 end
 
 local last = nil
-local boostEnds = 0
 -- Una cifra que cambia: sube contando y su píldora da un saltito si ganas.
 local function show(label: TextLabel, pillFrame: Frame, old: number?, new: number)
 	if old and new ~= old then
@@ -151,15 +150,16 @@ Ui.onProfile(function(p)
 		fill.Size = xpFill
 	end
 	vipPill.Visible = Ui.hasPass(p, "vip")
-	boostEnds = os.clock() + (p.boost or 0)
 	unsaved.Visible = p.readonly == true
 end)
 
 task.spawn(function()
 	while true do
-		local left = boostEnds - os.clock()
+		local left = Ui.boostLeft()
 		boostPill.Visible = left > 0
 		boostTime.Text = Ui.time(left)
+		-- fuera de las partidas el x2 se queda quieto: su tiempo, más apagado
+		boostTime.TextColor3 = if player:GetAttribute("Playing") ~= nil then C.gold else C.sub
 		task.wait(1)
 	end
 end)

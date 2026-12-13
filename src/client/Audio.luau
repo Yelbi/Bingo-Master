@@ -1,5 +1,6 @@
 -- Sonidos y música. Todos son de Roblox o de su biblioteca con licencia (APM), así que valen en cualquier juego.
--- Los volúmenes salen de los ajustes del perfil.
+-- Con la Audio API: cada sonido es un AudioPlayer que va por un cable (Wire) a su fader, Efectos o Musica (con el
+-- volumen de los ajustes del perfil), y de ahí a los altavoces (AudioDeviceOutput). Loading espera a que carguen.
 
 local SoundService = game:GetService("SoundService")
 local Ui = require(script.Parent.Ui)
@@ -18,37 +19,46 @@ local IDS = {
 }
 local MUSIC = 15675069601 -- Roblox_UI_Loop_Calm_Music
 
-local effects = Instance.new("SoundGroup")
-effects.Name = "Efectos"
-effects.Parent = SoundService
-local musicGroup = Instance.new("SoundGroup")
-musicGroup.Name = "Musica"
-musicGroup.Parent = SoundService
+local output = Instance.new("AudioDeviceOutput")
+output.Name = "Altavoces"
+output.Parent = SoundService
+
+local function connect(source: Instance, target: Instance)
+	local wire = Instance.new("Wire")
+	wire.SourceInstance, wire.TargetInstance = source, target
+	wire.Parent = source
+end
+
+local function fader(name: string): AudioFader
+	local f = Instance.new("AudioFader")
+	f.Name = name
+	f.Parent = SoundService
+	connect(f, output)
+	return f
+end
+local effects, musicGroup = fader("Efectos"), fader("Musica")
+
+local function audioPlayer(name: string, id: number, volume: number, group: AudioFader): AudioPlayer
+	local audio = Instance.new("AudioPlayer")
+	audio.Name = name
+	audio.Asset = "rbxassetid://" .. id
+	audio.Volume = volume
+	audio.Parent = group
+	connect(audio, group)
+	return audio
+end
 
 local sounds = {}
-Audio.ids = {}
 for name, id in IDS do
-	local s = Instance.new("Sound")
-	s.Name = name
-	s.SoundId = "rbxassetid://" .. id
-	s.Volume = if name == "bingo" then 0.8 else 0.55
-	s.SoundGroup = effects
-	s.Parent = effects
-	sounds[name] = s
-	table.insert(Audio.ids, s)
+	sounds[name] = audioPlayer(name, id, if name == "bingo" then 0.8 else 0.55, effects)
 end
-local music = Instance.new("Sound")
-music.Name = "Musica"
-music.SoundId = "rbxassetid://" .. MUSIC
-music.Looped = true
-music.Volume = 0.35
-music.SoundGroup = musicGroup
-music.Parent = musicGroup
-table.insert(Audio.ids, music)
+local music = audioPlayer("Musica", MUSIC, 0.35, musicGroup)
+music.Looping = true
 
 function Audio.play(name: string)
 	local s = sounds[name]
 	if s then
+		s.TimePosition = 0 -- desde el principio, aunque aún estuviera sonando
 		s:Play()
 	end
 end

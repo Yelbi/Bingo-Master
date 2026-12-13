@@ -285,7 +285,7 @@ function Economy.reward(player: Player, coins: number, xp: number, sku: string):
 		local premium = player.MembershipType == Enum.MembershipType.Premium -- se lee cada vez: vale al hacerse Premium
 		given = math.round(coins * mult(vip, player:GetAttribute("Friends") or 0, d.boost > 0, premium))
 		d.coins += given
-		d.week.coins += given
+		d.week.coins += coins -- el ranking, sin multiplicar: ni el VIP, ni el x2, ni Premium, ni los amigos lo suben
 		d.xp += xp
 		while d.xp >= Catalog.xpToNext(d.level) do
 			d.xp -= Catalog.xpToNext(d.level)
@@ -756,7 +756,9 @@ for _, player in Players:GetPlayers() do
 	end
 end
 
--- «Monedas x2» solo corre mientras juegas. A medianoche (UTC) salen las misiones nuevas sin esperar a jugar.
+-- «Monedas x2» solo corre durante tus partidas: mientras tienes cartones en una que se juega (atributo Playing, lo
+-- pone Lobbies); en la plaza, la tienda o entre partidas se queda quieto. A medianoche (UTC) salen las misiones
+-- nuevas sin esperar a jugar.
 task.spawn(function()
 	while true do
 		task.wait(10)
@@ -764,9 +766,12 @@ task.spawn(function()
 		for _, player in Players:GetPlayers() do
 			local d = Profiles.get(player)
 			local stale = passesChecked[player] and (d and (d.missions.day ~= today or d.week.id ~= week))
-			if d and (d.boost > 0 or stale) then
+			local running = d and d.boost > 0 and player:GetAttribute("Playing") ~= nil
+			if d and (running or stale) then
 				Profiles.update(player, function(data)
-					data.boost = math.max(0, data.boost - 10)
+					if running then
+						data.boost = math.max(0, data.boost - 10)
+					end
 					if stale then
 						refresh(player, data)
 					end
@@ -827,13 +832,45 @@ Remotes.SimulatePurchase.OnServerInvoke = function(player, kind, key)
 	end
 	return Economy.simulate(player, kind, key)
 end
-Remotes.SaveSettings.OnServerEvent:Connect(Economy.saveSettings)
--- reason = "done" (lo terminó) o "skip" (lo saltó); step = hasta qué paso llegó. Solo cuenta la primera vez.
+-- AJUSTES llega con cada toque. Se aplica al momento; lo que llegue en los SETTINGS_GAP s siguientes se junta (lo
+-- último de cada ajuste) y se aplica al acabar: un cliente no satura el servidor y un toque rápido no se pierde.
+local SETTINGS_GAP = 0.25
+local SETTING_KEYS = { "music", "sfx", "cards", "calm", "voice" }
+local queuedSettings: { [Player]: { [string]: any } } = {}
+Remotes.SaveSettings.OnServerEvent:Connect(function(player, s)
+	if typeof(s) ~= "table" then
+		return
+	end
+	local queued = queuedSettings[player]
+	if queued then
+		for _, k in SETTING_KEYS do
+			if s[k] ~= nil then
+				queued[k] = s[k]
+			end
+		end
+		return
+	end
+	Economy.saveSettings(player, s)
+	queuedSettings[player] = {}
+	task.delay(SETTINGS_GAP, function()
+		local rest = queuedSettings[player]
+		queuedSettings[player] = nil
+		if rest and next(rest) ~= nil and player.Parent then
+			Economy.saveSettings(player, rest)
+		end
+	end)
+end)
+-- reason = "done" (lo terminó) o "skip" (lo saltó); step = hasta qué paso llegó. Solo cuenta la primera vez (repetirlo
+-- desde AJUSTES no cambia nada, y un cliente que lo mande sin parar tampoco).
 Remotes.TutorialDone.OnServerEvent:Connect(function(player, reason, step)
+	local d = Profiles.get(player)
+	if not d or d.tutorial then
+		return
+	end
 	local first = false
-	Profiles.update(player, function(d)
-		first = not d.tutorial
-		d.tutorial = true
+	Profiles.update(player, function(data)
+		first = not data.tutorial
+		data.tutorial = true
 	end)
 	if first then
 		local done = reason == "done"
