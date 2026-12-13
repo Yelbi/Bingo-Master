@@ -28,16 +28,17 @@ local TABS = {
 local tab = "dauber"
 local tabButtons = {}
 local tabW = math.min(170, (BW - 48 - 30) / #TABS)
+local TAB_H = if Ui.compact then 44 else 36 -- en el móvil, más altas para el dedo
 -- pestañas en una pista oscura: la elegida se ilumina
 local track = Ui.new("Frame", {
-	Position = UDim2.fromOffset(22, 0), Size = UDim2.fromOffset(#TABS * (tabW + 6) + 6, 46), BackgroundColor3 = C.night, BackgroundTransparency = 0.3, Parent = body,
+	Position = UDim2.fromOffset(22, 0), Size = UDim2.fromOffset(#TABS * (tabW + 6) + 6, TAB_H + 10), BackgroundColor3 = C.night, BackgroundTransparency = 0.3, Parent = body,
 }, { Ui.round(), Ui.stroke(Color3.new(1, 1, 1), 1, 0.88) })
 for i, t in TABS do
-	local b = Ui.button({ Text = t.name, TextSize = 17, Position = UDim2.fromOffset(6 + (i - 1) * (tabW + 6), 5), Size = UDim2.fromOffset(tabW, 36), Parent = track }, { Ui.round() })
+	local b = Ui.button({ Text = t.name, TextSize = 17, Position = UDim2.fromOffset(6 + (i - 1) * (tabW + 6), 5), Size = UDim2.fromOffset(tabW, TAB_H), Parent = track }, { Ui.round() })
 	tabButtons[t.key] = b
 end
 local list = Ui.new("ScrollingFrame", {
-	Position = UDim2.fromOffset(16, 56), Size = UDim2.fromOffset(BW - 32, BH - 66), BackgroundTransparency = 1, BorderSizePixel = 0,
+	Position = UDim2.fromOffset(16, TAB_H + 20), Size = UDim2.fromOffset(BW - 32, BH - TAB_H - 30), BackgroundTransparency = 1, BorderSizePixel = 0,
 	ScrollBarThickness = 6, ScrollBarImageColor3 = C.dim, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = body,
 })
 -- la lista lleva, una debajo de otra, cabeceras de rango y cuadrículas (section)
@@ -58,6 +59,13 @@ local function buyRobux(kind: string, key: string)
 	else
 		Ui.toast("Muy pronto en la tienda", C.sub)
 	end
+end
+
+-- Precio en Robux de un pase o producto para este jugador: el que da Roblox, que con los precios administrados cambia
+-- según su región (el pase VIP los tiene desde que se creó); hasta que llega, el de Catalog.
+local robuxPrices: { [number]: number } = {}
+local function robux(def): number
+	return robuxPrices[def.id] or def.robux
 end
 
 -- Botón con precio: icono (moneda/gema) + cifra, o un texto.
@@ -177,7 +185,7 @@ local function itemButton(item, p, parent: Instance, x: number, y: number, w: nu
 	elseif item.vip then
 		button = priceButton(parent, x, y, w, "SOLO VIP", C.gold)
 	else
-		button = priceButton(parent, x, y, w, "R$ " .. Catalog.PRODUCTS[item.robux].robux, ROBUX)
+		button = priceButton(parent, x, y, w, "R$ " .. robux(Catalog.PRODUCTS[item.robux]), ROBUX)
 	end
 	button.Activated:Connect(function()
 		if earned then
@@ -270,8 +278,9 @@ local function itemCard(item, order: number, p, parent: Instance)
 		Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 36), Size = UDim2.fromOffset(184, 112), ZIndex = 4, Parent = card,
 	})
 	local tag = Ui.new("TextButton", {
-		Text = "VER", FontFace = F.title, TextSize = 12, TextColor3 = C.text, AutoButtonColor = false, BackgroundColor3 = C.night, BackgroundTransparency = 0.2,
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(176, 144), Size = UDim2.fromOffset(40, 20), ZIndex = 5, Parent = card,
+		Text = "VER", FontFace = F.title, TextSize = if Ui.compact then 15 else 12, TextColor3 = C.text, AutoButtonColor = false, BackgroundColor3 = C.night,
+		BackgroundTransparency = 0.2, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(if Ui.compact then 170 else 176, if Ui.compact then 134 else 144),
+		Size = UDim2.fromOffset(if Ui.compact then 54 else 40, if Ui.compact then 28 else 20), ZIndex = 5, Parent = card,
 	}, { Ui.round(), Ui.stroke(Color3.new(1, 1, 1), 1, 0.75) })
 	for _, b in { see, tag } do
 		b.Activated:Connect(function()
@@ -378,7 +387,7 @@ local function boostCard(b, order: number, p, parent: Instance)
 	elseif b.key == "premium" then
 		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, if premium then "ACTIVO" else "HAZTE PREMIUM", if premium then C.panelDark else C.lime, nil, not premium)
 	else
-		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, "R$ " .. Catalog.PRODUCTS[b.key].robux, ROBUX)
+		button = priceButton(card, 14, BOOST_H - 58, BOOST_W - 28, "R$ " .. robux(Catalog.PRODUCTS[b.key]), ROBUX)
 	end
 	button.Activated:Connect(function()
 		if b.key == "friends" then
@@ -426,19 +435,19 @@ local function vipCard(p, parent: Instance)
 		Ui.label({ Text = "★  " .. text, FontFace = F.bodyBold, TextSize = 18, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(32, 104 + (i - 1) * 28), Size = UDim2.fromOffset(620, 26), Parent = card })
 	end
 	local owned = Ui.hasPass(p, "vip")
-	local button = priceButton(card, 32, 246, 280, if owned then "¡YA ERES VIP!" else "HAZTE VIP · R$ " .. vip.robux, if owned then C.panelDark else C.gold, nil, not owned)
+	local button = priceButton(card, 32, 246, 280, if owned then "¡YA ERES VIP!" else "HAZTE VIP · R$ " .. robux(vip), if owned then C.panelDark else C.gold, nil, not owned)
 	button.Activated:Connect(function()
 		if not owned then
 			buyRobux("pass", "vip")
 		end
 	end)
-	-- al lado, el servidor privado (no es del VIP: lo vende Roblox, cada mes)
+	-- al lado, el servidor privado (no es del VIP: lo vende Roblox, cada mes; su ventana dice el precio de la región)
 	Ui.label({
 		Text = "¿Jugar solo con tus amigos?", FontFace = F.bodyBold, TextSize = 15, TextColor3 = C.sub, TextXAlignment = Enum.TextXAlignment.Left,
 		Position = UDim2.fromOffset(334, 222), Size = UDim2.fromOffset(250, 20), Parent = card,
 	})
 	local private = Ui.button({
-		Text = "SERVIDOR PRIVADO · R$ " .. Catalog.PRIVATE_SERVER_ROBUX .. "/MES", TextScaled = true, BackgroundColor3 = C.cyan,
+		Text = "SERVIDOR PRIVADO", TextScaled = true, BackgroundColor3 = C.cyan,
 		Position = UDim2.fromOffset(334, 246), Size = UDim2.fromOffset(250, 44), Parent = card,
 	}, {
 		Ui.corner(10), Ui.new("UITextSizeConstraint", { MaxTextSize = 17 }),
@@ -857,6 +866,21 @@ Players.PlayerMembershipChanged:Connect(function(who)
 	if who == player and tab == "boost" then
 		render() -- la del bonus Premium, también (al hacerse Premium desde el juego)
 	end
+end)
+
+-- Los precios en Robux de este jugador (robux), una vez al entrar.
+task.spawn(function()
+	for _, set in { { Catalog.PASSES, Enum.InfoType.GamePass }, { Catalog.PRODUCTS, Enum.InfoType.Product } } do
+		for _, def in set[1] do
+			if def.id ~= 0 then
+				local ok, info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, def.id, set[2])
+				if ok and type(info) == "table" and type(info.PriceInRobux) == "number" then
+					robuxPrices[def.id] = info.PriceInRobux
+				end
+			end
+		end
+	end
+	render() -- con la tienda cerrada no hace nada
 end)
 
 -- Las mascotas de la tienda giran despacio, 30 veces por segundo: la de la vista previa o, si no está abierta, las que

@@ -7,7 +7,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Bingo = require(ReplicatedStorage.Shared.Bingo)
-local Catalog = require(ReplicatedStorage.Shared.Catalog)
 local Ui = require(script.Parent.Ui)
 local Audio = require(script.Parent.Audio)
 local C, F = Ui.C, Ui.F
@@ -61,7 +60,7 @@ local privateBtn = Ui.button({
 Ui.surface(privateBtn, C.cyan, Color3.fromHex("#2C3C90"), Color3.fromHex("#151D50"), 12)
 -- el texto va en una etiqueta aparte: el degradado del botón también oscurecería su propio texto (igual que en INVITAR)
 Ui.label({
-	Text = if compact then "SERVIDOR PRIVADO" else "SERVIDOR PRIVADO · R$ " .. Catalog.PRIVATE_SERVER_ROBUX, TextSize = if compact then 14 else 16,
+	Text = "SERVIDOR PRIVADO", TextSize = if compact then 14 else 16,
 	TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = privateBtn,
 })
 privateBtn.Activated:Connect(function()
@@ -99,7 +98,7 @@ for i, info in open do
 	})
 	local go = Ui.button({
 		Text = "IR  ▶", TextSize = if compact then 16 else 18, BackgroundColor3 = C.gold, AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(if compact then 104 else 120, if compact then 38 else 44), Parent = row,
+		Position = UDim2.new(1, -14, 0.5, 0), Size = UDim2.fromOffset(if compact then 112 else 120, 44), Parent = row,
 	}, { Ui.corner(12) })
 	go.Activated:Connect(function()
 		if busy then

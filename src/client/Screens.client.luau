@@ -76,8 +76,9 @@ local function render(screen)
 	local folder, info = screen.folder, screen.info
 	local phase = folder:GetAttribute("Phase") or "idle"
 	local mode = Bingo.MODES[folder:GetAttribute("Mode") or ""]
-	if phase == "idle" or (phase == "waiting" and not mode) then
-		mode = if info.mode then Bingo.MODES[info.mode] else nil
+	if phase == "idle" or phase == "waiting" then
+		-- antes de jugar, el modo que viene (el principal lo sortea al empezar la espera: atributo NextMode)
+		mode = Bingo.MODES[folder:GetAttribute("NextMode") or info.mode or ""]
 	end
 	local playing = phase == "playing" or phase == "results"
 	local figures = {}
@@ -107,7 +108,7 @@ local function render(screen)
 		v.number.Text = if icon then "" elseif n then tostring(n) else "?"
 		local label = if n and mode then Ui.upper(Bingo.ballLabel(mode, n)) else ""
 		v.ballName.Text = if label == tostring(n) then "" else label
-		v.mode.Text = if not mode then "MODO SORPRESA"
+		v.mode.Text = if not mode then "4 MODOS DE BINGO"
 			elseif fast then "TURBO  ·  " .. mode.name
 			else mode.name
 		for s, row in v.rows do
@@ -116,7 +117,10 @@ local function render(screen)
 			row.title.Text = if not st then "ETAPA " .. s
 				elseif playing then s .. ". " .. Bingo.stageName(mode, s, figures[s])
 				else s .. ". " .. (st.label or st.name)
-			local names = winners[s] or {}
+			local names = {}
+			for _, w in winners[s] or {} do
+				table.insert(names, w.name)
+			end
 			row.status.AutoLocalize = #names == 0 -- los nombres no se traducen
 			if #names > 0 then
 				row.status.Text = table.concat(names, ", ")
@@ -149,7 +153,10 @@ local function tick(screen)
 	local text, color, names = screen.count or "", C.lime, false
 	if phase == "waiting" or phase == "results" then
 		local left = Ui.time((folder:GetAttribute("NextAt") or 0) - workspace:GetServerTimeNow())
-		text = (if phase == "waiting" then "LA PARTIDA EMPIEZA EN " else "SIGUIENTE PARTIDA EN ") .. left
+		local nextMode = Bingo.MODES[folder:GetAttribute("NextMode") or ""]
+		text = if phase == "waiting" then "LA PARTIDA EMPIEZA EN " .. left
+			elseif nextMode then "SIGUIENTE: " .. nextMode.name .. "  ·  " .. left
+			else "SIGUIENTE PARTIDA EN " .. left
 	elseif ok and typeof(show) == "table" then
 		local list = {}
 		for _, w in show.winners or {} do

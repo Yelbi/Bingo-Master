@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
+local GuiService = game:GetService("GuiService")
 
 local Ui = {}
 local player = Players.LocalPlayer
@@ -44,6 +45,17 @@ Ui.compact = startView.Y < 560
 Ui.H = if Ui.compact then 520 else 720
 Ui.W = if Ui.compact then math.clamp(math.floor(startView.X * 520 / startView.Y), 900, 1280) else 1280
 
+-- Arriba a la izquierda Roblox pone sus botones (menú, chat, voz). Devuelve hasta dónde llegan en el lienzo de
+-- Ui.screen: la x a su derecha y la y por debajo (en el móvil bajan hasta ~80 del lienzo; en el ordenador no llegan a
+-- los paneles). Con la pantalla de ahora; si Roblox aún no ha dado su medida (TopbarInset), la de hoy: 208 × 58.
+function Ui.robloxCorner(): (number, number)
+	local v = camera.ViewportSize
+	local s = math.min(v.X / Ui.W, v.Y / Ui.H)
+	local inset = GuiService.TopbarInset
+	local right, bottom = math.max(inset.Min.X, 208), math.max(inset.Max.Y, 58)
+	return (right - (v.X - Ui.W * s) / 2) / s, (bottom - (v.Y - Ui.H * s) / 2) / s
+end
+
 -- Ui.new("Frame", { Size = …, Parent = … }, { hijos })
 function Ui.new(className: string, props: { [string]: any }?, children: { Instance }?): any
 	local inst = Instance.new(className)
@@ -76,7 +88,16 @@ function Ui.stroke(color: Color3, thickness: number?, transparency: number?): UI
 	})
 end
 
+-- En el móvil ningún texto baja de 14 (unos 10 puntos en un teléfono): más pequeño no se lee.
+Ui.MIN_TEXT = if Ui.compact then 14 else 0
+local function minText(props: { [string]: any })
+	if typeof(props.TextSize) == "number" and props.TextSize < Ui.MIN_TEXT then
+		props.TextSize = Ui.MIN_TEXT
+	end
+end
+
 function Ui.label(props: { [string]: any }, children: { Instance }?): TextLabel
+	minText(props)
 	props.BackgroundTransparency = props.BackgroundTransparency or 1
 	props.TextColor3 = props.TextColor3 or Ui.C.text
 	props.FontFace = props.FontFace or Ui.F.title
@@ -280,6 +301,7 @@ local function feedback(button: GuiButton)
 end
 
 function Ui.button(props: { [string]: any }, children: { Instance }?): TextButton
+	minText(props)
 	props.AutoButtonColor = props.AutoButtonColor ~= false
 	props.TextColor3 = props.TextColor3 or Ui.C.ink
 	props.FontFace = props.FontFace or Ui.F.title
@@ -352,7 +374,9 @@ function Ui.coin(size: number, props: { [string]: any }?): Frame
 		Ui.round(),
 		Ui.stroke(Color3.fromHex("#C98A00"), math.max(1, size / 9)),
 		Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(235, 190, 120)) }),
-		Ui.label({ Text = "★", TextSize = math.floor(size * 0.6), TextColor3 = Color3.fromHex("#C98A00"), FontFace = Ui.F.number, Size = UDim2.fromScale(1, 1) }),
+		Ui.new("TextLabel", { -- un glifo del dibujo (sin el mínimo de texto del móvil)
+			Text = "★", TextSize = math.floor(size * 0.6), TextColor3 = Color3.fromHex("#C98A00"), FontFace = Ui.F.number, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+		}),
 	})
 end
 
@@ -504,7 +528,9 @@ function Ui.icon(name: string, size: number, color: Color3, props: { [string]: a
 	if draw then
 		draw(holder, color, size, bg)
 	else
-		Ui.label({ Text = name, FontFace = Ui.F.number, TextSize = math.floor(size * 0.8), TextColor3 = color, Size = UDim2.fromScale(1, 1), Parent = holder })
+		Ui.new("TextLabel", { -- del tamaño del icono (sin el mínimo de texto del móvil)
+			Text = name, FontFace = Ui.F.number, TextSize = math.floor(size * 0.8), TextColor3 = color, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = holder,
+		})
 	end
 	return holder
 end
@@ -684,13 +710,22 @@ function Ui.window(name: string, title: string, w: number, h: number, icon: stri
 	Ui.new("Frame", { Size = UDim2.new(1, 0, 0, 96), BackgroundColor3 = color, BackgroundTransparency = 0.8, BorderSizePixel = 0, Parent = panel }, {
 		Ui.corner(22), Ui.new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0, 1) }),
 	})
-	local badge = Ui.new("Frame", { Position = UDim2.fromOffset(18, 12), Size = UDim2.fromOffset(44, 44), BackgroundColor3 = color, Parent = panel }, {
+	-- en el móvil los botones de Roblox (arriba a la izquierda) caen sobre la cabecera: la insignia y el título se
+	-- corren a su derecha
+	local headX = 18
+	local rbRight, rbBottom = Ui.robloxCorner()
+	local left, top = (Ui.W - w) / 2, (Ui.H - h) / 2
+	if rbBottom > top + 12 and rbRight > left + 18 then
+		headX = math.ceil(rbRight - left) + 8
+	end
+	local badge = Ui.new("Frame", { Position = UDim2.fromOffset(headX, 12), Size = UDim2.fromOffset(44, 44), BackgroundColor3 = color, Parent = panel }, {
 		Ui.round(), Ui.stroke(WHITE, 2, 0.6),
 		Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(WHITE, Color3.fromRGB(170, 170, 190)) }),
 	})
 	Ui.icon(icon or "★", 26, Ui.C.ink, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = badge })
 	Ui.label({
-		Text = title, TextSize = 30, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(74, 12), Size = UDim2.fromOffset(w - 150, 44), Parent = panel,
+		Text = title, TextSize = 30, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+		Position = UDim2.fromOffset(headX + 56, 12), Size = UDim2.fromOffset(w - headX - 132, 44), Parent = panel,
 	}, { Ui.new("UIStroke", { Color = Ui.C.night, Thickness = 2, Transparency = 0.5 }) })
 	-- línea bajo la cabecera, que se apaga en los extremos
 	Ui.new("Frame", { Position = UDim2.fromOffset(18, 66), Size = UDim2.new(1, -36, 0, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.75, BorderSizePixel = 0, Parent = panel }, {

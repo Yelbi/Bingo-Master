@@ -202,9 +202,6 @@ Catalog.ITEMS = {
 Catalog.PASSES = {
 	vip = { id = 2117070334, name = "VIP", robux = 99, text = "+25 % de monedas y de XP al jugar y +25 % de gemas, una misión diaria más, etiqueta VIP, título Realeza VIP, marcador Corona, cartón Neón VIP, mascota Bolita Real, y las mesas VIP y el trono de la plaza." },
 }
--- Servidor privado (lo vende Roblox; se activó por Open Cloud, privateServerPriceRobux). Si cambia allí el
--- precio, cámbialo aquí: solo se usa para el texto del botón.
-Catalog.PRIVATE_SERVER_ROBUX = 25
 Catalog.PRODUCTS = {
 	coins2x = {
 		id = 3742215325, name = "Monedas x2", robux = 15,

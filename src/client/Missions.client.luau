@@ -14,7 +14,7 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local gui, body = Ui.window("Missions", "MISIONES", 860, 610, "target", C.lime)
 local BW, BH = body.Size.X.Offset, body.Size.Y.Offset
 local compact = BH < 500
-local TILE_H = if compact then 96 else 120
+local TILE_H = if compact then 108 else 120
 local ROW_H = if compact then 60 else 72
 
 local function today(): number
@@ -100,7 +100,7 @@ local function renderDaily(p)
 		end
 		Ui.label({ Text = "DÍA " .. i, TextSize = 15, TextColor3 = if ready then C.lime else C.sub, Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 18), Parent = tile })
 		local prizes = Ui.new("Frame", {
-			Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 1, if compact then -60 else -66), BackgroundTransparency = 1, Parent = tile,
+			Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 1, -66), BackgroundTransparency = 1, Parent = tile,
 		}, { Ui.new("UIListLayout", { VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }) })
 		local both = prize.coins and prize.gems
 		local size = if both or compact then 20 else 26
@@ -116,7 +116,7 @@ local function renderDaily(p)
 		if ready then
 			local button = Ui.button({
 				Text = "RECLAMAR", TextSize = 15, BackgroundColor3 = C.lime, AnchorPoint = Vector2.new(0.5, 1),
-				Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.new(1, -12, 0, if compact then 26 else 30), Parent = tile,
+				Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.new(1, -12, 0, if compact then 34 else 30), Parent = tile,
 			}, { Ui.corner(8) })
 			button.Activated:Connect(function()
 				claim(Remotes.ClaimDaily)

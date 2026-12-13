@@ -81,7 +81,7 @@ end
 -- Interruptor: pista redondeada con una bolita que se desliza.
 local function toggleRow(key: string, icon: string, text: string, sub: string, y: number, color: Color3)
 	local row = rowFrame(icon, text, sub, y, color)
-	local TW, TH = 74, 36
+	local TW, TH = 84, 42 -- que se pueda tocar bien en el móvil
 	local track = Ui.button({
 		Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -18, 0.5, 0), Size = UDim2.fromOffset(TW, TH), Parent = row,
 	}, { Ui.round(), Ui.stroke(Color3.new(1, 1, 1), 1, 0.8) })

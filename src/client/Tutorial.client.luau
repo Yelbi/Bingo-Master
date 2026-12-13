@@ -235,7 +235,7 @@ local function run()
 				return player:GetAttribute("Lobby") ~= nil
 			end)
 		else
-			say(2, hudPart("Cartones"), "LA PARTIDA EMPIEZA ENSEGUIDA",
+			say(2, hudPart("ElegirCartones"), "LA PARTIDA EMPIEZA ENSEGUIDA",
 				"Mientras esperas, elige cuántos cartones quieres jugar, de 1 a 6. Son gratis: aquí nunca se apuesta nada.")
 			waitFor(function()
 				return playing() or not player:GetAttribute("Lobby")

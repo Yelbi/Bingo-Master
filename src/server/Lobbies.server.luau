@@ -4,7 +4,8 @@
 -- Estado que ven los clientes (atributos de ReplicatedStorage.LobbyState.<lobby>):
 --   Phase "idle" | "waiting" | "playing" | "results", NextAt (hora del servidor), Players,
 --   GameId, Mode, Figures ("2,1,3": figura sorteada en cada etapa, 0 = la etapa no es de figura),
---   Stage (1-3), Drawn ("12,5,40"), Winners (JSON: {{nombres}, {…}, {…}})
+--   Stage (1-3), Drawn ("12,5,40"), Winners (JSON: {{{id, name}, …}, {…}, {…}}: quién ganó cada etapa),
+--   NextMode (el modo de la próxima partida: se sortea al empezar la espera, para anunciarlo)
 --   NextBall (hora del servidor de la próxima bola, mientras se juega), Interval (s entre bolas de esta partida),
 --   Upcoming (la bola que saldrá después: el cantor de cada cliente prepara su voz antes),
 --   Turbo (la partida va en turbo), VotesNormal y VotesTurbo (votos para la próxima partida),
@@ -56,7 +57,7 @@ for _, info in Bingo.LOBBIES do
 	folder:SetAttribute("Phase", "idle")
 	folder:SetAttribute("Players", 0)
 	folder.Parent = state
-	lobbies[info.key] = { info = info, folder = folder, members = {}, game = nil, lastMode = nil, reactUntil = 0 }
+	lobbies[info.key] = { info = info, folder = folder, members = {}, game = nil, lastMode = nil, nextMode = nil, reactUntil = 0 }
 end
 state.Parent = ReplicatedStorage
 local gameCount = 0 -- único entre lobbies: el cliente lo usa para saber si sus marcas siguen valiendo
@@ -96,12 +97,14 @@ end
 local function publishWinners(lobby)
 	local out = {}
 	for s = 1, 3 do
-		local names = {}
-		for _, name in lobby.game.winners[s] do
-			table.insert(names, name)
+		local list = {}
+		for userId, name in lobby.game.winners[s] do
+			table.insert(list, { id = userId, name = name })
 		end
-		table.sort(names)
-		out[s] = names
+		table.sort(list, function(a, b)
+			return a.name < b.name
+		end)
+		out[s] = list
 	end
 	lobby.folder:SetAttribute("Winners", HttpService:JSONEncode(out))
 end
@@ -217,7 +220,9 @@ local function showcase(lobby, g)
 end
 
 local function playGame(lobby)
-	local key = lobby.info.mode or Bingo.randomMode(lobby.lastMode)
+	local key = lobby.nextMode or lobby.info.mode or Bingo.randomMode(lobby.lastMode)
+	lobby.nextMode = nil
+	lobby.folder:SetAttribute("NextMode", nil)
 	lobby.lastMode = key
 	gameCount += 1
 	local mode = Bingo.MODES[key]
@@ -313,12 +318,16 @@ local function runLobby(lobby)
 	while true do
 		if next(lobby.members) == nil then
 			lobby.folder:SetAttribute("Phase", "idle")
+			lobby.folder:SetAttribute("NextMode", nil)
 			first = true
 			repeat
 				task.wait(0.5)
 			until next(lobby.members) ~= nil
 		end
 		local t = now() + (if first then FIRST_WAIT else BETWEEN_GAMES)
+		-- el modo de la próxima se sortea ya: el panel de espera y las pantallas lo anuncian
+		lobby.nextMode = lobby.info.mode or Bingo.randomMode(lobby.lastMode)
+		lobby.folder:SetAttribute("NextMode", lobby.nextMode)
 		lobby.folder:SetAttribute("NextAt", t)
 		if first then
 			lobby.folder:SetAttribute("Phase", "waiting")
